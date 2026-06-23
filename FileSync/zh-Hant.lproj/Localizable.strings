@@ -1,0 +1,96 @@
+/* 
+  Localizable.strings (Traditional Chinese)
+  FileSync
+*/
+
+"app_name" = "FileSync";
+"sync_tasks" = "同步任務";
+"history" = "歷史紀錄";
+"search_placeholder" = "搜尋任務...";
+"search_tasks" = "搜尋任務";
+"no_tasks" = "尚無同步任務";
+"no_matching_tasks" = "找不到符合的任務";
+"add_sync_task" = "新增同步任務";
+"edit_sync_task" = "編輯同步任務";
+"save" = "儲存";
+"cancel" = "取消";
+"task_name" = "任務名稱";
+"task_name_placeholder" = "例如: 我的文件同步";
+"source_folder" = "來源資料夾";
+"source_folder_placeholder" = "來源資料夾路徑";
+"destination_folder" = "目的地資料夾";
+"destination_folder_placeholder" = "目的地資料夾路徑";
+"browse" = "瀏覽...";
+"run_all_syncs" = "全部同步";
+"pause_all_syncs" = "全部暫停";
+"preferences" = "偏好設定...";
+"check_for_updates" = "檢查更新...";
+"about_file_sync" = "關於 FileSync";
+"quit_file_sync" = "結束 FileSync";
+"version" = "版本";
+"detected_volumes" = "外置空間";
+"select_volume_placeholder" = "選擇偵測到的空間...";
+"set_as_source" = "設為來源";
+"set_as_destination" = "設為目的地";
+"trigger_type" = "觸發選項";
+"trigger_manual" = "僅手動觸發";
+"trigger_device" = "裝置插拔觸發（觸發後即時監控異動）";
+"trigger_realtime" = "即時監控異動";
+"trigger_schedule" = "定時同步";
+"trigger_frequency" = "同步頻率";
+"trigger_device_error" = "來源或目的地資料夾必須位於所選的外置裝置內";
+"tab_trigger_settings" = "觸發選項";
+"tab_path_settings" = "路徑設定";
+"custom_minutes" = "自訂 (分鐘)";
+"minutes_format" = "%d 分鐘";
+"hours_format" = "%d 小時";
+"incremental_sync" = "增量同步 (不刪除目的地額外檔案)";
+
+
+
+
+"status_idle" = "待命";
+"status_syncing" = "同步中";
+"status_success" = "已同步";
+"status_error" = "發生錯誤";
+"status_pending" = "排隊中";
+"status_disabled" = "已停用";
+"status_message_syncing" = "正在同步 %d 個任務...";
+"status_message_errors" = "有 %d 個任務發生錯誤";
+"status_message_all_synced" = "所有資料夾均已同步";
+"preparing_sync" = "準備同步中...";
+"copying_files" = "複製檔案 (%d%%)...";
+"deleting_extra_files" = "刪除目的地多餘檔案...";
+"sync_completed" = "同步完成";
+"sync_failed" = "寫入目的地失敗，請確認權限";
+"stop_sync" = "停止同步";
+"sync_now" = "立即同步";
+
+"menu_run_sync" = "立即同步";
+"menu_toggle_enable" = "啟用任務";
+"menu_toggle_disable" = "停用任務";
+"menu_open_source" = "開啟來源資料夾";
+"menu_open_destination" = "開啟目的地資料夾";
+"menu_edit" = "編輯...";
+"menu_delete" = "刪除";
+"select_folder_title" = "選擇同步資料夾";
+"recent_history" = "最近同步紀錄";
+"ago_suffix" = "前";
+
+"language" = "語言";
+"system_default" = "系統預設";
+"english" = "英文 (English)";
+"traditional_chinese" = "正體中文";
+"simplified_chinese" = "簡體中文";
+"japanese" = "日文 (日本語)";
+"settings" = "設定";
+"task_enabled" = "啟用此任務";
+"path_same_error" = "來源目錄與目的地目錄不可相同";
+
+"tab_about_app" = "本應用";
+"tab_about_components" = "組件";
+"copy_history_help" = "複製此歷史資訊至剪貼簿";
+"refresh_volumes_tooltip" = "重新整理外置空間列表";
+"more_options" = "更多選項";
+
+

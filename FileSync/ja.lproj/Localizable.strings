@@ -1,0 +1,92 @@
+/* 
+  Localizable.strings (Japanese)
+  FileSync
+*/
+
+"app_name" = "FileSync";
+"sync_tasks" = "同期タスク";
+"history" = "履歴";
+"search_placeholder" = "タスクを検索...";
+"search_tasks" = "タスクを検索";
+"no_tasks" = "同期タスクがありません";
+"no_matching_tasks" = "該当するタスクが見つかりません";
+"add_sync_task" = "同期タスクを追加";
+"edit_sync_task" = "同期タスクを編集";
+"save" = "保存";
+"cancel" = "キャンセル";
+"task_name" = "タスク名";
+"task_name_placeholder" = "例：ドキュメント同期";
+"source_folder" = "同期元フォルダ";
+"source_folder_placeholder" = "同期元フォルダのパス";
+"destination_folder" = "同期先フォルダ";
+"destination_folder_placeholder" = "同期先フォルダのパス";
+"browse" = "参照...";
+"run_all_syncs" = "すべて同期";
+"pause_all_syncs" = "すべて一時停止";
+"preferences" = "環境設定...";
+"check_for_updates" = "アップデートを確認...";
+"about_file_sync" = "FileSyncについて";
+"quit_file_sync" = "FileSyncを終了";
+"version" = "バージョン";
+"detected_volumes" = "ボリューム";
+"select_volume_placeholder" = "検出されたボリュームを選択...";
+"set_as_source" = "同期元に設定";
+"set_as_destination" = "同期先に設定";
+"trigger_type" = "トリガーオプション";
+"trigger_manual" = "手動のみ";
+"trigger_device" = "デバイスの接続/切断（接続後にリアルタイム監視）";
+"trigger_realtime" = "リアルタイム監視";
+"trigger_schedule" = "スケジュール同期";
+"trigger_frequency" = "同期頻度";
+"trigger_device_error" = "同期元または同期先フォルダが選択されたボリューム内にある必要があります。";
+"tab_trigger_settings" = "トリガーオプション";
+"tab_path_settings" = "パス設定";
+"custom_minutes" = "カスタム (分)";
+"minutes_format" = "%d 分";
+"hours_format" = "%d 時間";
+"incremental_sync" = "増量同期 (同期先の追加ファイルを削除しない)";
+
+"status_idle" = "待機中";
+"status_syncing" = "同期中";
+"status_success" = "同期完了";
+"status_error" = "エラー";
+"status_pending" = "待機中（キュー）";
+"status_disabled" = "無効";
+"status_message_syncing" = "%d 個のタスクを同期中...";
+"status_message_errors" = "%d 個のタスクでエラーが発生しました";
+"status_message_all_synced" = "すべてのフォルダが同期されています";
+"preparing_sync" = "準備中...";
+"copying_files" = "ファイルをコピー中 (%d%%)...";
+"deleting_extra_files" = "余分なファイルを削除中...";
+"sync_completed" = "同期が完了しました";
+"sync_failed" = "同期に失敗しました。権限を確認してください";
+"stop_sync" = "同期を停止";
+"sync_now" = "今すぐ同期";
+
+"menu_run_sync" = "今すぐ同期";
+"menu_toggle_enable" = "タスクを有効化";
+"menu_toggle_disable" = "タスクを無効化";
+"menu_open_source" = "同期元フォルダを開く";
+"menu_open_destination" = "同期先フォルダを開く";
+"menu_edit" = "編集...";
+"menu_delete" = "削除";
+"select_folder_title" = "同期フォルダを選択";
+"recent_history" = "最近の同期履歴";
+"ago_suffix" = "前";
+
+"language" = "言語";
+"system_default" = "システムデフォルト";
+"english" = "英語 (English)";
+"traditional_chinese" = "繁体字中国語 (正體中文)";
+"simplified_chinese" = "簡体字中国語";
+"japanese" = "日本語";
+"settings" = "設定";
+"task_enabled" = "このタスクを有効にする";
+"path_same_error" = "コピー元とコピー先のフォルダーは同じにすることはできません";
+
+"tab_about_app" = "このアプリ";
+"tab_about_components" = "コンポーネント";
+"copy_history_help" = "この履歴情報をクリップボードにコピー";
+"refresh_volumes_tooltip" = "検出されたボリュームリストを更新";
+"more_options" = "その他のオプション";
+

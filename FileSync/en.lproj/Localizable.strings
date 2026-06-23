@@ -1,0 +1,96 @@
+/* 
+  Localizable.strings (English)
+  FileSync
+*/
+
+"app_name" = "FileSync";
+"sync_tasks" = "Sync Tasks";
+"history" = "History";
+"search_placeholder" = "Search tasks...";
+"search_tasks" = "Search Tasks";
+"no_tasks" = "No sync tasks yet";
+"no_matching_tasks" = "No matching tasks found";
+"add_sync_task" = "Add Sync Task";
+"edit_sync_task" = "Edit Sync Task";
+"save" = "Save";
+"cancel" = "Cancel";
+"task_name" = "Task Name";
+"task_name_placeholder" = "e.g., Documents Sync";
+"source_folder" = "Source Folder";
+"source_folder_placeholder" = "Source folder path";
+"destination_folder" = "Destination Folder";
+"destination_folder_placeholder" = "Destination folder path";
+"browse" = "Browse...";
+"run_all_syncs" = "Run All Syncs";
+"pause_all_syncs" = "Pause All Syncs";
+"preferences" = "Preferences...";
+"check_for_updates" = "Check for Updates...";
+"about_file_sync" = "About FileSync";
+"quit_file_sync" = "Quit FileSync";
+"version" = "Version";
+"detected_volumes" = "Volumes";
+"select_volume_placeholder" = "Select detected volume...";
+"set_as_source" = "Set Source";
+"set_as_destination" = "Set Dest";
+"trigger_type" = "Trigger Option";
+"trigger_manual" = "Manual Only";
+"trigger_device" = "Device Mount/Unmount (With Real-time Monitoring)";
+"trigger_realtime" = "Real-time Monitoring";
+"trigger_schedule" = "Scheduled Sync";
+"trigger_frequency" = "Sync Frequency";
+"trigger_device_error" = "Either Source or Destination must be on the selected volume.";
+"tab_trigger_settings" = "Trigger Options";
+"tab_path_settings" = "Paths & Name";
+"custom_minutes" = "Custom (minutes)";
+"minutes_format" = "%d minutes";
+"hours_format" = "%d hours";
+"incremental_sync" = "Incremental Sync (Do not delete destination files)";
+
+
+
+
+"status_idle" = "Idle";
+"status_syncing" = "Syncing";
+"status_success" = "Synced";
+"status_error" = "Error";
+"status_pending" = "Pending";
+"status_disabled" = "Disabled";
+"status_message_syncing" = "Syncing %d tasks...";
+"status_message_errors" = "%d tasks failed";
+"status_message_all_synced" = "All folders are synced";
+"preparing_sync" = "Preparing...";
+"copying_files" = "Copying files (%d%%)...";
+"deleting_extra_files" = "Deleting extra files...";
+"sync_completed" = "Sync completed";
+"sync_failed" = "Sync failed, check permissions";
+"stop_sync" = "Stop Sync";
+"sync_now" = "Sync Now";
+
+"menu_run_sync" = "Sync Now";
+"menu_toggle_enable" = "Enable Task";
+"menu_toggle_disable" = "Disable Task";
+"menu_open_source" = "Open Source Folder";
+"menu_open_destination" = "Open Destination Folder";
+"menu_edit" = "Edit...";
+"menu_delete" = "Delete";
+"select_folder_title" = "Select Sync Folder";
+"recent_history" = "Recent sync history";
+"ago_suffix" = " ago";
+
+"language" = "Language";
+"system_default" = "System Default";
+"english" = "English";
+"traditional_chinese" = "Traditional Chinese (正體中文)";
+"simplified_chinese" = "Simplified Chinese";
+"japanese" = "Japanese (日本語)";
+"settings" = "Settings";
+"task_enabled" = "Enable this task";
+"path_same_error" = "Source and destination folders cannot be the same";
+
+"tab_about_app" = "This App";
+"tab_about_components" = "Components";
+"copy_history_help" = "Copy this history info to clipboard";
+"refresh_volumes_tooltip" = "Refresh detected volumes list";
+"more_options" = "More options";
+
+
