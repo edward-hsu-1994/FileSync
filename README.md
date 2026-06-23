@@ -104,6 +104,67 @@ To pass App Store verification and run securely under Sandbox constraints, the a
 
 ---
 
+## 🌐 Localization Guide
+
+FileSync supports dynamic localization, allowing users to switch languages instantly from the Preferences view without restarting the application. The system currently supports English, Traditional Chinese, Simplified Chinese, and Japanese.
+
+Localization is managed centrally by `LanguageManager` and static properties exposed in the `L10n` helper struct within [LocalizableStrings.swift](FileSync/LocalizableStrings.swift).
+
+### 1. How to Modify Existing Translations
+
+To update or correct translations for any of the supported languages, locate the respective `Localizable.strings` file:
+* **English**: [en.lproj/Localizable.strings](FileSync/en.lproj/Localizable.strings)
+* **Traditional Chinese**: [zh-Hant.lproj/Localizable.strings](FileSync/zh-Hant.lproj/Localizable.strings)
+* **Simplified Chinese**: [zh-Hans.lproj/Localizable.strings](FileSync/zh-Hans.lproj/Localizable.strings)
+* **Japanese**: [ja.lproj/Localizable.strings](FileSync/ja.lproj/Localizable.strings)
+
+Open the file and modify the translation value for the desired key. For example:
+```strings
+"sync_tasks" = "Your New Translation";
+```
+
+### 2. How to Add a New Translation Key
+
+To introduce a new localized string across the app:
+
+1. **Add Key-Value Pairs** to all existing `Localizable.strings` files:
+   ```strings
+   "my_new_string_key" = "Localized text";
+   ```
+2. **Expose the Property** in [LocalizableStrings.swift](FileSync/LocalizableStrings.swift) under the `L10n` struct:
+   ```swift
+   static var myNewString: String { localized("my_new_string_key") }
+   ```
+3. **Use it in SwiftUI Views**:
+   ```swift
+   Text(L10n.myNewString)
+   ```
+
+### 3. How to Add Support for a New Language
+
+To add support for a completely new language (e.g., French - `fr`):
+
+1. **Add Localization in Xcode**:
+   * Open the project in Xcode.
+   * Select the project in the Project Navigator, go to the **Info** tab, and find the **Localizations** section.
+   * Click the **+** button and select the new language (e.g., French). Ensure `Localizable.strings` is checked for translation generation.
+2. **Translate the Strings**:
+   * Edit the newly created `Localizable.strings` file under `fr.lproj/` and translate all the keys.
+3. **Declare the Language Display Name**:
+   * Add the language name translation key to all `Localizable.strings` files (e.g., `"french" = "French (Français)";`).
+   * Add a static helper property to `L10n` in [LocalizableStrings.swift](FileSync/LocalizableStrings.swift):
+     ```swift
+     static var french: String { localized("french") }
+     ```
+4. **Register in the Preferences View**:
+   * Open [PreferencesView.swift](FileSync/PreferencesView.swift).
+   * Inside the `Picker("", selection: $languageManager.selectedLanguage)` block, add a new tag matching the ISO 639-1 language code:
+     ```swift
+     Text(L10n.french).tag("fr")
+     ```
+
+---
+
 ## 🤝 Contributing
 
 Contributions make the open-source community an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
