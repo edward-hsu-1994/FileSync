@@ -762,6 +762,9 @@ struct TaskRowView: View {
     @State private var isHoveringEllipsis = false
     @State private var isHoveringStart = false
     @State private var isHoveringCancel = false
+    @State private var showingDeleteConfirm = false
+    @State private var isHoveringConfirmDelete = false
+    @State private var isHoveringCancelDelete = false
     
     var body: some View {
         let task: SyncTaskViewModel = {
@@ -868,111 +871,165 @@ struct TaskRowView: View {
             Spacer()
             
             // Actions
-            HStack(spacing: 4) {
-                // Play / Pause Sync
-                if task.status == .syncing {
-                    Button(action: onCancelSync) {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(isHoveringCancel ? .red : .red.opacity(0.8))
-                            .frame(width: 20, height: 20)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(isHoveringCancel ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .stroke(Color.white.opacity(isHoveringCancel ? 0.25 : 0.08), lineWidth: 0.5)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help(L10n.stopSync)
-                    .onHover { hovering in
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            isHoveringCancel = hovering
+            if showingDeleteConfirm {
+                HStack(spacing: 6) {
+                    // Cancel Button
+                    Button(action: {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                            showingDeleteConfirm = false
                         }
-                    }
-                } else {
-                    Button(action: onStartSync) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 11))
-                            .foregroundColor(task.isEnabled ? (isHoveringStart ? .green : .green.opacity(0.8)) : .gray.opacity(0.4))
-                            .frame(width: 20, height: 20)
+                    }) {
+                        Text(L10n.cancel)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(isHoveringCancelDelete ? 0.9 : 0.6))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
                             .background(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .fill(task.isEnabled ? (isHoveringStart ? Color.white.opacity(0.15) : Color.white.opacity(0.04)) : Color.clear)
+                                    .fill(isHoveringCancelDelete ? Color.white.opacity(0.12) : Color.white.opacity(0.04))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .stroke(Color.white.opacity(task.isEnabled ? (isHoveringStart ? 0.25 : 0.08) : 0.04), lineWidth: 0.5)
+                                    .stroke(Color.white.opacity(isHoveringCancelDelete ? 0.2 : 0.08), lineWidth: 0.5)
                             )
                     }
                     .buttonStyle(.plain)
-                    .help(L10n.syncNow)
-                    .disabled(!task.isEnabled)
                     .onHover { hovering in
-                        if task.isEnabled {
+                        isHoveringCancelDelete = hovering
+                    }
+                    
+                    // Delete Confirm Button
+                    Button(action: {
+                        withAnimation {
+                            modelContext.delete(dataModel)
+                            try? modelContext.save()
+                        }
+                    }) {
+                        Text(L10n.menuDelete)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(isHoveringConfirmDelete ? Color.red : Color.red.opacity(0.8))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        isHoveringConfirmDelete = hovering
+                    }
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                HStack(spacing: 4) {
+                    // Play / Pause Sync
+                    if task.status == .syncing {
+                        Button(action: onCancelSync) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(isHoveringCancel ? .red : .red.opacity(0.8))
+                                .frame(width: 20, height: 20)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(isHoveringCancel ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .stroke(Color.white.opacity(isHoveringCancel ? 0.25 : 0.08), lineWidth: 0.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.stopSync)
+                        .onHover { hovering in
                             withAnimation(.easeOut(duration: 0.15)) {
-                                isHoveringStart = hovering
+                                isHoveringCancel = hovering
+                            }
+                        }
+                    } else {
+                        Button(action: onStartSync) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 11))
+                                .foregroundColor(task.isEnabled ? (isHoveringStart ? .green : .green.opacity(0.8)) : .gray.opacity(0.4))
+                                .frame(width: 20, height: 20)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(task.isEnabled ? (isHoveringStart ? Color.white.opacity(0.15) : Color.white.opacity(0.04)) : Color.clear)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .stroke(Color.white.opacity(task.isEnabled ? (isHoveringStart ? 0.25 : 0.08) : 0.04), lineWidth: 0.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.syncNow)
+                        .disabled(!task.isEnabled)
+                        .onHover { hovering in
+                            if task.isEnabled {
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    isHoveringStart = hovering
+                                }
                             }
                         }
                     }
+                    
+                    // Context Menu Option Button (Three dots)
+                    Menu {
+                        Button(L10n.menuRunSync) {
+                            onStartSync()
+                        }
+                        .disabled(!task.isEnabled)
+                        
+                        Button(task.isEnabled ? L10n.menuToggleDisable : L10n.menuToggleEnable) {
+                            dataModel.isEnabled.toggle()
+                            try? modelContext.save()
+                        }
+                        
+                        Divider()
+                        
+                        Button(L10n.menuOpenSource) {
+                            openInFinder(forTask: task, isSource: true)
+                        }
+                        Button(L10n.menuOpenDestination) {
+                            openInFinder(forTask: task, isSource: false)
+                        }
+                        
+                        Divider()
+                        
+                        Button(L10n.menuEdit) {
+                            onEdit()
+                        }
+                        Button(L10n.menuDelete, role: .destructive) {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                showingDeleteConfirm = true
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 10))
+                            .foregroundColor(isHoveringEllipsis ? .white : .white.opacity(0.4))
+                            .frame(width: 20, height: 20)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(isHoveringEllipsis ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .stroke(Color.white.opacity(isHoveringEllipsis ? 0.25 : 0.08), lineWidth: 0.5)
+                            )
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 20, height: 20)
+                    .buttonStyle(.plain)
+                    .help(L10n.moreOptions)
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            isHoveringEllipsis = hovering
+                        }
+                    }
                 }
-                
-                // Context Menu Option Button (Three dots)
-                Menu {
-                    Button(L10n.menuRunSync) {
-                        onStartSync()
-                    }
-                    .disabled(!task.isEnabled)
-                    
-                    Button(task.isEnabled ? L10n.menuToggleDisable : L10n.menuToggleEnable) {
-                        dataModel.isEnabled.toggle()
-                        try? modelContext.save()
-                    }
-                    
-                    Divider()
-                    
-                    Button(L10n.menuOpenSource) {
-                        openInFinder(forTask: task, isSource: true)
-                    }
-                    Button(L10n.menuOpenDestination) {
-                        openInFinder(forTask: task, isSource: false)
-                    }
-                    
-                    Divider()
-                    
-                    Button(L10n.menuEdit) {
-                        onEdit()
-                    }
-                    Button(L10n.menuDelete, role: .destructive) {
-                        modelContext.delete(dataModel)
-                        try? modelContext.save()
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 10))
-                        .foregroundColor(isHoveringEllipsis ? .white : .white.opacity(0.4))
-                        .frame(width: 20, height: 20)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(isHoveringEllipsis ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .stroke(Color.white.opacity(isHoveringEllipsis ? 0.25 : 0.08), lineWidth: 0.5)
-                        )
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 20, height: 20)
-                .buttonStyle(.plain)
-                .help(L10n.moreOptions)
-                .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        isHoveringEllipsis = hovering
-                    }
-                }
+                .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
         .padding(10)
