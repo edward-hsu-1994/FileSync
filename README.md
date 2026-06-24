@@ -1,4 +1,8 @@
-# FileSync
+<p align="center">
+  <img src="FileSync/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width="128" height="128" alt="FileSync Logo">
+</p>
+
+<h1 align="center">FileSync</h1>
 
 [![macOS](https://img.shields.io/badge/platform-macOS%2015.0%2B-blue.svg)](https://developer.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)

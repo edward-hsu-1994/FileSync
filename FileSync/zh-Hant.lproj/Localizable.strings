@@ -92,5 +92,6 @@
 "copy_history_help" = "複製此歷史資訊至剪貼簿";
 "refresh_volumes_tooltip" = "重新整理外置空間列表";
 "more_options" = "更多選項";
+"launch_at_login" = "登入後自動啟動";
 
 

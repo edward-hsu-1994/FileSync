@@ -92,5 +92,6 @@
 "copy_history_help" = "Copy this history info to clipboard";
 "refresh_volumes_tooltip" = "Refresh detected volumes list";
 "more_options" = "More options";
+"launch_at_login" = "Launch at login";
 
 

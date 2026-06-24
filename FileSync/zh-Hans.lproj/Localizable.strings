@@ -89,4 +89,5 @@
 "copy_history_help" = "复制此历史信息至剪贴板";
 "refresh_volumes_tooltip" = "刷新外部空间列表";
 "more_options" = "更多选项";
+"launch_at_login" = "登录后自动启动";
 
