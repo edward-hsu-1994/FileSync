@@ -6,8 +6,8 @@
 
 [![macOS](https://img.shields.io/badge/platform-macOS%2015.0%2B-blue.svg)](https://developer.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
-[![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-red.svg)](https://developer.apple.com/xcode/swiftui/)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-red.svg)](https://developer.apple.com/swiftui/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.md)
 
 FileSync is a lightweight, high-performance, and native macOS menu bar file synchronization tool. Designed with **SwiftUI** and powered by **SwiftData**, it offers an elegant, distraction-free interface to manage and orchestrate automated folder-to-folder replication tasks efficiently under the strict constraints of the macOS App Sandbox.
 
