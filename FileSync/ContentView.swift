@@ -118,16 +118,16 @@ struct ContentView: View {
                             .frame(width: 24, height: 24)
                             .background(isHoveringGear ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
                             .clipShape(Circle())
+                            .onHover { hovering in
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    isHoveringGear = hovering
+                                }
+                            }
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 24, height: 24)
                     .help(L10n.settings)
-                    .onHover { hovering in
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            isHoveringGear = hovering
-                        }
-                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
