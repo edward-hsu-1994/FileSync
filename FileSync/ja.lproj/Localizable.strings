@@ -90,4 +90,5 @@
 "refresh_volumes_tooltip" = "検出されたボリュームリストを更新";
 "more_options" = "その他のオプション";
 "launch_at_login" = "ログイン時に自動起動";
+"copied" = "コピーしました！";
 

@@ -145,4 +145,5 @@ struct L10n {
     static var refreshVolumesTooltip: String { localized("refresh_volumes_tooltip") }
     static var moreOptions: String { localized("more_options") }
     static var launchAtLogin: String { localized("launch_at_login") }
+    static var copied: String { localized("copied") }
 }

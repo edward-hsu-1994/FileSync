@@ -729,6 +729,7 @@ struct TaskPathRow: View {
     let truncatedPath: String
     
     @State private var isHovered = false
+    @State private var justCopied = false
     
     var body: some View {
         HStack(spacing: 4) {
@@ -736,14 +737,38 @@ struct TaskPathRow: View {
                 .font(.system(size: 8, weight: .bold))
                 .foregroundColor(.white.opacity(0.3))
                 .frame(width: 22, alignment: .leading)
-            Image(systemName: icon)
+            
+            Image(systemName: justCopied ? "checkmark" : icon)
                 .font(.system(size: 9))
-            Text(truncatedPath)
+                .foregroundColor(justCopied ? .green : (isHovered ? .white.opacity(0.9) : .white.opacity(0.5)))
+                .frame(width: 12, alignment: .center)
+            
+            Text(justCopied ? L10n.copied : truncatedPath)
+                .foregroundColor(justCopied ? .green : (isHovered ? .white.opacity(0.9) : .white.opacity(0.5)))
         }
-        .help(path)
-        .foregroundColor(isHovered ? .white.opacity(0.9) : .white.opacity(0.5))
+        .contentShape(Rectangle())
+        .help(justCopied ? L10n.copied : path)
         .onHover { hovering in
             isHovered = hovering
+            if hovering {
+                NSCursor.pointingHand.push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+        .onTapGesture {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(path, forType: .string)
+            
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) {
+                justCopied = true
+            }
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    justCopied = false
+                }
+            }
         }
         .animation(.easeInOut(duration: 0.15), value: isHovered)
     }
