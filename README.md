@@ -169,6 +169,59 @@ To add support for a completely new language (e.g., French - `fr`):
 
 ---
 
+## 📝 Commit Message Guidelines
+
+To maintain consistency and readability across the project history, please follow these guidelines when writing commit messages.
+
+### Message Structure
+
+A commit message consists of a **Header**, a **Body**, and a **Footer** separated by blank lines:
+
+```text
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+#### 1. Header: `<type>(<scope>): <subject>`
+* **type** (Required): The category of the change. Must be one of the following:
+  * `feat`: A new feature or change in functionality.
+  * `fix`: A bug fix.
+  * `docs`: Documentation only changes.
+  * `style`: Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc.).
+  * `refactor`: A code change that neither fixes a bug nor adds a feature.
+  * `perf`: A code change that improves performance.
+  * `test`: Adding missing tests or correcting existing tests.
+  * `chore`: Maintain. Changes to the build process, auxiliary tools, or configuration files (no source code change).
+  * `revert`: Reverts a previous commit.
+* **scope** (Optional): The area affected by the change (e.g., `database`, `ui`, `triggers`).
+* **subject** (Required): A succinct description of the change:
+  * Limit to **50 characters** or less.
+  * Do not capitalize the first letter.
+  * Do not end with a period.
+
+#### 2. Body (Optional)
+* Detailed explanation of the change (What, Why, and How).
+* Wrap lines at **72 characters**.
+
+#### 3. Footer (Optional)
+* Reference issue tracking numbers (e.g., `fixes #1246`).
+* Record breaking changes using `BREAKING CHANGE:` prefix.
+
+### Examples
+
+* `feat: add email notification feature`
+* `feat(coupon): add search button and adjust layout`
+* `fix: resolve pie chart legend overflow`
+* `style: unify line endings CRLF to LF`
+* `docs: update README configuration section`
+* `chore: adjust unit testing environment`
+* `refactor(notification): simplify email sender logic`
+
+---
+
 ## 🤝 Contributing
 
 Contributions make the open-source community an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
