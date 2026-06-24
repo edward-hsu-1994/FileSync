@@ -260,9 +260,21 @@ struct AboutView: View {
                 .padding(.bottom, 16)
         }
         .frame(width: 440, height: 400)
-        .background(Color(red: 0.1, green: 0.1, blue: 0.11))
+        .background(VisualEffectView().ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
+}
+
+struct VisualEffectView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.material = .underWindowBackground
+        return view
+    }
+    
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
 class AboutWindowController {
@@ -281,7 +293,7 @@ class AboutWindowController {
         
         let newWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 400),
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )

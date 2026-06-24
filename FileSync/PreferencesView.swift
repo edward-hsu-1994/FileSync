@@ -55,7 +55,7 @@ struct PreferencesView: View {
         }
         .padding(.vertical, 16)
         .frame(width: 320, height: 200)
-        .background(Color(red: 0.12, green: 0.10, blue: 0.15))
+        .background(VisualEffectView())
         .preferredColorScheme(.dark)
     }
 }

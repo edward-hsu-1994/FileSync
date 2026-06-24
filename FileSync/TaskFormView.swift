@@ -356,7 +356,7 @@ struct TaskFormView: View {
             .padding(.bottom, 12)
         }
         .frame(width: 420, height: triggerType == .device || triggerType == .interval ? 430 : 380)
-        .background(Color(red: 0.12, green: 0.10, blue: 0.15))
+        .background(VisualEffectView())
         .preferredColorScheme(.dark)
     }
 }

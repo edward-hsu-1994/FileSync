@@ -225,7 +225,7 @@ struct ContentView: View {
             // Main List Area
             ZStack {
                 // Background dark theme
-                Color(red: 0.08, green: 0.06, blue: 0.10)
+                Color.clear
                     .ignoresSafeArea()
                 
                 if selectedTab == 0 {
@@ -290,7 +290,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Color(red: 0.08, green: 0.06, blue: 0.10))
+            .background(Color.clear)
         }
         .frame(width: 420, height: 500)
         // Add & Edit sheet sheets
