@@ -32,6 +32,8 @@ struct ContentView: View {
     @State private var hoveringTaskId: UUID?
     @State private var isHoveringTab0 = false
     @State private var isHoveringTab1 = false
+    @State private var isHoveringAdd = false
+    @State private var isHoveringGear = false
     
     // Gradient definition for JetBrains signature style
     private let jetBrainsGradient = LinearGradient(
@@ -74,13 +76,18 @@ struct ContentView: View {
                     }) {
                         Image(systemName: "plus")
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.white.opacity(0.8))
+                            .foregroundColor(isHoveringAdd ? .white : .white.opacity(0.8))
                             .frame(width: 24, height: 24)
-                            .background(Color.white.opacity(0.08))
+                            .background(isHoveringAdd ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help(L10n.addSyncTask)
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            isHoveringAdd = hovering
+                        }
+                    }
                     
                     // Settings/Cog Button with Dropdown Menu
                     Menu {
@@ -107,15 +114,20 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 14))
-                            .foregroundColor(.white.opacity(0.8))
+                            .foregroundColor(isHoveringGear ? .white : .white.opacity(0.8))
                             .frame(width: 24, height: 24)
-                            .background(Color.white.opacity(0.08))
+                            .background(isHoveringGear ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
                             .clipShape(Circle())
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 24, height: 24)
                     .help(L10n.settings)
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            isHoveringGear = hovering
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
