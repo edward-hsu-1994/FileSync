@@ -32,7 +32,12 @@ class StatusBarManager: NSObject, NSPopoverDelegate {
         // Initialize Status Bar Item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "FileSync")
+            if let image = NSImage(named: "StatusBarIcon") {
+                image.isTemplate = true
+                button.image = image
+            } else {
+                button.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "FileSync")
+            }
             button.action = #selector(statusBarButtonClicked(_:))
             button.target = self
             
