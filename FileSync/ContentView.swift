@@ -217,7 +217,7 @@ struct ContentView: View {
                 }
             }
             .padding(.bottom, 8)
-            .background(Color(red: 0.12, green: 0.10, blue: 0.15))
+            .background(Color.clear)
             
             Divider()
                 .background(Color.white.opacity(0.1))
