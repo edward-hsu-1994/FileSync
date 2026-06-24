@@ -91,4 +91,6 @@
 "more_options" = "その他のオプション";
 "launch_at_login" = "ログイン時に自動起動";
 "copied" = "コピーしました！";
+"label_source" = "元:";
+"label_destination" = "先:";
 

@@ -91,4 +91,6 @@
 "more_options" = "更多选项";
 "launch_at_login" = "登录后自动启动";
 "copied" = "已复制！";
+"label_source" = "来源:";
+"label_destination" = "目的:";
 

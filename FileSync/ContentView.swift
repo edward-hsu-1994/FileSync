@@ -736,7 +736,7 @@ struct TaskPathRow: View {
             Text(label)
                 .font(.system(size: 8, weight: .bold))
                 .foregroundColor(.white.opacity(0.3))
-                .frame(width: 22, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
             
             Image(systemName: justCopied ? "checkmark" : icon)
                 .font(.system(size: 9))
@@ -852,8 +852,8 @@ struct TaskRowView: View {
                 
                 // Paths display (vertical layout)
                 VStack(alignment: .leading, spacing: 3) {
-                    TaskPathRow(label: "Src:", icon: "folder", path: task.sourcePath, truncatedPath: truncatePath(task.sourcePath))
-                    TaskPathRow(label: "Dst:", icon: "folder.badge.gearshape", path: task.destinationPath, truncatedPath: truncatePath(task.destinationPath))
+                    TaskPathRow(label: L10n.labelSource, icon: "folder", path: task.sourcePath, truncatedPath: truncatePath(task.sourcePath))
+                    TaskPathRow(label: L10n.labelDestination, icon: "folder.badge.gearshape", path: task.destinationPath, truncatedPath: truncatePath(task.destinationPath))
                 }
                 .font(.system(size: 9))
                 

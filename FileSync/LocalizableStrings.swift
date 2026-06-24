@@ -146,4 +146,6 @@ struct L10n {
     static var moreOptions: String { localized("more_options") }
     static var launchAtLogin: String { localized("launch_at_login") }
     static var copied: String { localized("copied") }
+    static var labelSource: String { localized("label_source") }
+    static var labelDestination: String { localized("label_destination") }
 }

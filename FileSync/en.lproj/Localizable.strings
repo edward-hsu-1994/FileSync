@@ -94,5 +94,7 @@
 "more_options" = "More options";
 "launch_at_login" = "Launch at login";
 "copied" = "Copied!";
+"label_source" = "Src:";
+"label_destination" = "Dst:";
 
 

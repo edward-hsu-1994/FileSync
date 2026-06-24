@@ -94,5 +94,7 @@
 "more_options" = "更多選項";
 "launch_at_login" = "登入後自動啟動";
 "copied" = "已複製！";
+"label_source" = "來源:";
+"label_destination" = "目的:";
 
 
