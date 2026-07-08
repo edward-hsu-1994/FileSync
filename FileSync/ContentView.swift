@@ -308,7 +308,7 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text("\(L10n.version) 1.0.0")
+                Text("\(L10n.version) 1.1.0")
                     .font(.system(size: 9))
                     .foregroundColor(.primary.opacity(0.3))
             }

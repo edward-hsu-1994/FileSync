@@ -94,7 +94,7 @@ struct AboutView: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.primary)
                 
-                Text("\(L10n.version) 1.0 (Build 1)")
+                Text("\(L10n.version) 1.1 (Build 1)")
                     .font(.system(size: 11))
                     .foregroundColor(.primary.opacity(0.5))
             }
