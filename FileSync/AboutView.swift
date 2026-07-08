@@ -29,6 +29,13 @@ struct AboutView: View {
         }
     }
     @State private var selectedTab = 0 // 0: This App, 1: Components
+    
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1"
+    }
+    private var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+    }
     @State private var isHoveringTab0 = false
     @State private var isHoveringTab1 = false
     
@@ -94,7 +101,7 @@ struct AboutView: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.primary)
                 
-                Text("\(L10n.version) 1.1 (Build 1)")
+                Text("\(L10n.version) \(appVersion) (Build \(appBuild))")
                     .font(.system(size: 11))
                     .foregroundColor(.primary.opacity(0.5))
             }

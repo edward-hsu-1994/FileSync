@@ -15,6 +15,10 @@ struct ContentView: View {
     @ObservedObject private var languageManager = LanguageManager.shared
     @AppStorage("AppAppearance") private var appAppearance: String = "system"
     
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+    }
+    
     private var preferredColorScheme: ColorScheme? {
         switch appAppearance {
         case "light":
@@ -308,7 +312,7 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text("\(L10n.version) 1.1.0")
+                Text("\(L10n.version) \(appVersion)")
                     .font(.system(size: 9))
                     .foregroundColor(.primary.opacity(0.3))
             }
