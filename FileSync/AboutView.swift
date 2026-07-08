@@ -16,6 +16,18 @@ struct ComponentLicense: Identifiable {
 
 struct AboutView: View {
     @ObservedObject private var languageManager = LanguageManager.shared
+    @AppStorage("AppAppearance") private var appAppearance: String = "system"
+    
+    private var preferredColorScheme: ColorScheme? {
+        switch appAppearance {
+        case "light":
+            return .light
+        case "dark":
+            return .dark
+        default:
+            return nil
+        }
+    }
     @State private var selectedTab = 0 // 0: This App, 1: Components
     @State private var isHoveringTab0 = false
     @State private var isHoveringTab1 = false
@@ -80,11 +92,11 @@ struct AboutView: View {
                 
                 Text("FileSync")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(.primary)
                 
                 Text("\(L10n.version) 1.0 (Build 1)")
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.5))
+                    .foregroundColor(.primary.opacity(0.5))
             }
             .padding(.top, 24)
             .padding(.bottom, 16)
@@ -95,7 +107,7 @@ struct AboutView: View {
                     VStack(spacing: 4) {
                         Text(L10n.tabAboutApp)
                             .font(.system(size: 13, weight: selectedTab == 0 ? .bold : .medium))
-                            .foregroundColor(selectedTab == 0 ? .white : (isHoveringTab0 ? .white.opacity(0.9) : .white.opacity(0.6)))
+                            .foregroundColor(selectedTab == 0 ? .primary : (isHoveringTab0 ? .primary.opacity(0.9) : .primary.opacity(0.6)))
                         
                         if selectedTab == 0 {
                             RoundedRectangle(cornerRadius: 1)
@@ -117,7 +129,7 @@ struct AboutView: View {
                     VStack(spacing: 4) {
                         Text(L10n.tabAboutComponents)
                             .font(.system(size: 13, weight: selectedTab == 1 ? .bold : .medium))
-                            .foregroundColor(selectedTab == 1 ? .white : (isHoveringTab1 ? .white.opacity(0.9) : .white.opacity(0.6)))
+                            .foregroundColor(selectedTab == 1 ? .primary : (isHoveringTab1 ? .primary.opacity(0.9) : .primary.opacity(0.6)))
                         
                         if selectedTab == 1 {
                             RoundedRectangle(cornerRadius: 1)
@@ -145,7 +157,7 @@ struct AboutView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "link")
                                     .font(.system(size: 11))
-                                    .foregroundColor(.white.opacity(0.5))
+                                    .foregroundColor(.primary.opacity(0.5))
                                 Link("https://github.com/edward-hsu-1994/FileSync", destination: URL(string: "https://github.com/edward-hsu-1994/FileSync")!)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundColor(Color(red: 0.15, green: 0.65, blue: 0.95))
@@ -153,21 +165,21 @@ struct AboutView: View {
                             .padding(.bottom, 4)
                             
                             Divider()
-                                .background(Color.white.opacity(0.08))
+                                .background(Color.primary.opacity(0.08))
                                 .padding(.bottom, 4)
                                 
                             Text("MIT License\n\nCopyright (c) 2026 Edward Hsu\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.")
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.7))
+                                .foregroundColor(.primary.opacity(0.7))
                                 .lineSpacing(3)
                         }
                         .padding(12)
                     }
-                    .background(Color.white.opacity(0.04))
+                    .background(Color.primary.opacity(0.04))
                     .cornerRadius(8)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                     )
                 } else {
                     // Two-column master-detail layout for Components, as requested in wireframe
@@ -184,13 +196,13 @@ struct AboutView: View {
                                     }) {
                                         Text(comp.name)
                                             .font(.system(size: 12, weight: isSelected ? .bold : .medium))
-                                            .foregroundColor(isSelected ? .white : (isHovered ? .white.opacity(0.9) : .white.opacity(0.5)))
+                                            .foregroundColor(isSelected ? .primary : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 6)
                                             .background(
                                                 RoundedRectangle(cornerRadius: 6)
-                                                    .fill(isSelected ? Color.white.opacity(0.08) : (isHovered ? Color.white.opacity(0.03) : Color.clear))
+                                                    .fill(isSelected ? Color.primary.opacity(0.08) : (isHovered ? Color.primary.opacity(0.03) : Color.clear))
                                             )
                                             .contentShape(Rectangle())
                                     }
@@ -211,7 +223,7 @@ struct AboutView: View {
                         
                         // Vertical Separator (Annotated in red in wireframe)
                         Rectangle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(Color.primary.opacity(0.08))
                             .frame(width: 1)
                             .padding(.vertical, 8)
                         
@@ -222,16 +234,16 @@ struct AboutView: View {
                                     HStack(spacing: 6) {
                                         Text(selectedComp.name)
                                             .font(.system(size: 12, weight: .bold))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(.primary)
                                         Text("(\(selectedComp.licenseName))")
                                             .font(.system(size: 10))
-                                            .foregroundColor(.white.opacity(0.5))
+                                            .foregroundColor(.primary.opacity(0.5))
                                     }
                                     .padding(.bottom, 4)
                                     
                                     Text(selectedComp.licenseText)
                                         .font(.system(size: 10, design: .monospaced))
-                                        .foregroundColor(.white.opacity(0.7))
+                                        .foregroundColor(.primary.opacity(0.7))
                                         .lineSpacing(3)
                                 }
                                 .padding(12)
@@ -240,11 +252,11 @@ struct AboutView: View {
                             Spacer()
                         }
                     }
-                    .background(Color.white.opacity(0.04))
+                    .background(Color.primary.opacity(0.04))
                     .cornerRadius(8)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                     )
                 }
             }
@@ -256,12 +268,12 @@ struct AboutView: View {
             // Footer
             Text("Copyright © 2026 Edward Hsu. All rights reserved.")
                 .font(.system(size: 10))
-                .foregroundColor(.white.opacity(0.3))
+                .foregroundColor(.primary.opacity(0.3))
                 .padding(.bottom, 16)
         }
         .frame(width: 440, height: 400)
         .background(VisualEffectView().ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(preferredColorScheme)
     }
 }
 

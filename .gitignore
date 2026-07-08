@@ -38,3 +38,9 @@ playground.xcworkspace
 
 # Swift Package Manager
 # Package.resolved
+
+# Build output and archive artifacts
+build/
+
+# Distribution configurations containing sensitive developer details
+exportOptions.plist

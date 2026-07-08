@@ -43,6 +43,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusBarManager = StatusBarManager(modelContainer: sharedModelContainer)
         BackgroundSyncManager.shared.start(modelContainer: sharedModelContainer)
+        
+        // Apply saved theme appearance
+        let savedAppearance = UserDefaults.standard.string(forKey: "AppAppearance") ?? "system"
+        ThemeManager.applyAppearance(savedAppearance)
     }
 }
 
@@ -53,6 +57,29 @@ struct FileSyncApp: App {
     var body: some Scene {
         Settings {
             EmptyView()
+        }
+    }
+}
+
+class ThemeManager {
+    static func applyAppearance(_ appearanceString: String) {
+        let appearanceName: NSAppearance.Name?
+        switch appearanceString {
+        case "light":
+            appearanceName = .aqua
+        case "dark":
+            appearanceName = .darkAqua
+        default:
+            appearanceName = nil // Follow system
+        }
+        
+        let appearance = appearanceName != nil ? NSAppearance(named: appearanceName!) : nil
+        
+        DispatchQueue.main.async {
+            NSApp.appearance = appearance
+            for window in NSApp.windows {
+                window.appearance = appearance
+            }
         }
     }
 }

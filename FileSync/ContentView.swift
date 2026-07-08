@@ -13,6 +13,18 @@ struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \SyncTaskDataModel.name) private var tasks: [SyncTaskDataModel]
     @ObservedObject private var languageManager = LanguageManager.shared
+    @AppStorage("AppAppearance") private var appAppearance: String = "system"
+    
+    private var preferredColorScheme: ColorScheme? {
+        switch appAppearance {
+        case "light":
+            return .light
+        case "dark":
+            return .dark
+        default:
+            return nil
+        }
+    }
     
     @State private var selectedTab = 0 // 0: Sync Tasks, 1: History
     @State private var searchText = ""
@@ -66,7 +78,7 @@ struct ContentView: View {
                     
                     Text(L10n.appName)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                     
                     Spacer()
                     
@@ -76,9 +88,9 @@ struct ContentView: View {
                     }) {
                         Image(systemName: "plus")
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(isHoveringAdd ? .white : .white.opacity(0.8))
+                            .foregroundColor(isHoveringAdd ? .primary : .primary.opacity(0.8))
                             .frame(width: 24, height: 24)
-                            .background(isHoveringAdd ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
+                            .background(isHoveringAdd ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -114,9 +126,9 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 14))
-                            .foregroundColor(isHoveringGear ? .white : .white.opacity(0.8))
+                            .foregroundColor(isHoveringGear ? .primary : .primary.opacity(0.8))
                             .frame(width: 24, height: 24)
-                            .background(isHoveringGear ? Color.white.opacity(0.16) : Color.white.opacity(0.08))
+                            .background(isHoveringGear ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -139,7 +151,7 @@ struct ContentView: View {
                             VStack(spacing: 4) {
                                 Text(L10n.syncTasks)
                                     .font(.system(size: 13, weight: selectedTab == 0 ? .bold : .medium))
-                                    .foregroundColor(selectedTab == 0 ? .white : (isHoveringTab0 ? .white.opacity(0.9) : .white.opacity(0.6)))
+                                    .foregroundColor(selectedTab == 0 ? .primary : (isHoveringTab0 ? .primary.opacity(0.9) : .primary.opacity(0.6)))
                                 
                                 // Tab indicator line
                                 if selectedTab == 0 {
@@ -162,7 +174,7 @@ struct ContentView: View {
                             VStack(spacing: 4) {
                                 Text(L10n.history)
                                     .font(.system(size: 13, weight: selectedTab == 1 ? .bold : .medium))
-                                    .foregroundColor(selectedTab == 1 ? .white : (isHoveringTab1 ? .white.opacity(0.9) : .white.opacity(0.6)))
+                                    .foregroundColor(selectedTab == 1 ? .primary : (isHoveringTab1 ? .primary.opacity(0.9) : .primary.opacity(0.6)))
                                 
                                 if selectedTab == 1 {
                                     RoundedRectangle(cornerRadius: 1)
@@ -194,7 +206,7 @@ struct ContentView: View {
                     }) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13))
-                            .foregroundColor(isSearching ? .white : .white.opacity(0.6))
+                            .foregroundColor(isSearching ? .primary : .primary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
                 }
@@ -203,18 +215,18 @@ struct ContentView: View {
                 if isSearching {
                     HStack {
                         Image(systemName: "magnifyingglass")
-                            .foregroundColor(.white.opacity(0.4))
+                            .foregroundColor(.primary.opacity(0.4))
                             .font(.system(size: 12))
                         
                         TextField(L10n.searchPlaceholder, text: $searchText)
                             .textFieldStyle(.plain)
-                            .foregroundColor(.white)
+                            .foregroundColor(.primary)
                             .font(.system(size: 12))
                         
                         if !searchText.isEmpty {
                             Button(action: { searchText = "" }) {
                                 Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.white.opacity(0.4))
+                                    .foregroundColor(.primary.opacity(0.4))
                                     .font(.system(size: 12))
                             }
                             .buttonStyle(.plain)
@@ -222,7 +234,7 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.06))
+                    .background(Color.primary.opacity(0.06))
                     .cornerRadius(6)
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -232,7 +244,7 @@ struct ContentView: View {
             .background(Color.clear)
             
             Divider()
-                .background(Color.white.opacity(0.1))
+                .background(Color.primary.opacity(0.1))
             
             // Main List Area
             ZStack {
@@ -247,10 +259,10 @@ struct ContentView: View {
                             Spacer()
                             Image(systemName: "arrow.triangle.2.circlepath.camera")
                                 .font(.system(size: 48))
-                                .foregroundColor(.white.opacity(0.2))
+                                .foregroundColor(.primary.opacity(0.2))
                             Text(searchText.isEmpty ? L10n.noTasks : L10n.noMatchingTasks)
                                 .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.white.opacity(0.4))
+                                .foregroundColor(.primary.opacity(0.4))
                             if searchText.isEmpty {
                                 Button(action: { showingAddTask = true }) {
                                     Text(L10n.addSyncTask)
@@ -282,7 +294,7 @@ struct ContentView: View {
             }
             
             Divider()
-                .background(Color.white.opacity(0.1))
+                .background(Color.primary.opacity(0.1))
             
             // Footer status bar
             HStack {
@@ -292,13 +304,13 @@ struct ContentView: View {
                 
                 Text(footerStatusMessage)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white.opacity(0.5))
+                    .foregroundColor(.primary.opacity(0.5))
                 
                 Spacer()
                 
                 Text("\(L10n.version) 1.0.0")
                     .font(.system(size: 9))
-                    .foregroundColor(.white.opacity(0.3))
+                    .foregroundColor(.primary.opacity(0.3))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -382,6 +394,7 @@ struct ContentView: View {
             editingTask = nil
             showingPreferences = false
         }
+        .preferredColorScheme(preferredColorScheme)
     }
     
     // MARK: - Row Components
@@ -418,10 +431,10 @@ struct ContentView: View {
             VStack(spacing: 12) {
                 Image(systemName: "clock")
                     .font(.system(size: 40))
-                    .foregroundColor(.white.opacity(0.2))
+                    .foregroundColor(.primary.opacity(0.2))
                 Text(L10n.noTasks)
                     .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(.primary.opacity(0.4))
             }
             Spacer()
         } else {
@@ -429,7 +442,7 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     Text(L10n.recentHistory)
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white.opacity(0.4))
+                        .foregroundColor(.primary.opacity(0.4))
                         .padding(.horizontal, 4)
                     
                     ForEach(historyItems) { item in
@@ -441,7 +454,7 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.taskName)
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(.primary)
                                 
                                 Text(item.message ?? statusLabelText(for: item.status))
                                     .font(.system(size: 10))
@@ -454,7 +467,7 @@ struct ContentView: View {
                             HStack(spacing: 8) {
                                 Text(item.time, style: .time)
                                     .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.4))
+                                    .foregroundColor(.primary.opacity(0.4))
                                 
                                 HistoryCopyButton(
                                     action: { copyHistoryItemToClipboard(item) },
@@ -463,7 +476,7 @@ struct ContentView: View {
                             }
                         }
                         .padding(10)
-                        .background(Color.white.opacity(0.02))
+                        .background(Color.primary.opacity(0.02))
                         .cornerRadius(6)
                     }
                 }
@@ -640,7 +653,7 @@ struct ContentView: View {
         case .pending:
             return Color.orange.opacity(0.8)
         default:
-            return Color.white.opacity(0.4)
+            return Color.primary.opacity(0.4)
         }
     }
     
@@ -735,16 +748,16 @@ struct TaskPathRow: View {
         HStack(spacing: 4) {
             Text(label)
                 .font(.system(size: 8, weight: .bold))
-                .foregroundColor(.white.opacity(0.3))
+                .foregroundColor(.primary.opacity(0.3))
                 .frame(width: 32, alignment: .leading)
             
             Image(systemName: justCopied ? "checkmark" : icon)
                 .font(.system(size: 9))
-                .foregroundColor(justCopied ? .green : (isHovered ? .white.opacity(0.9) : .white.opacity(0.5)))
+                .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
                 .frame(width: 12, alignment: .center)
             
             Text(justCopied ? L10n.copied : truncatedPath)
-                .foregroundColor(justCopied ? .green : (isHovered ? .white.opacity(0.9) : .white.opacity(0.5)))
+                .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
         }
         .contentShape(Rectangle())
         .help(justCopied ? L10n.copied : path)
@@ -827,7 +840,7 @@ struct TaskRowView: View {
                 // Task Name
                 Text(task.name)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(.primary)
                 
                 // Badges (Trigger and Status)
                 HStack(spacing: 6) {
@@ -842,10 +855,10 @@ struct TaskRowView: View {
                     if !task.isEnabled {
                         Text(L10n.statusDisabled)
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white.opacity(0.4))
+                            .foregroundColor(.primary.opacity(0.4))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
-                            .background(Color.white.opacity(0.1))
+                            .background(Color.primary.opacity(0.1))
                             .cornerRadius(3)
                     }
                 }
@@ -868,7 +881,7 @@ struct TaskRowView: View {
                         GeometryReader { geometry in
                             ZStack(alignment: .leading) {
                                 RoundedRectangle(cornerRadius: 1)
-                                    .fill(Color.white.opacity(0.1))
+                                    .fill(Color.primary.opacity(0.1))
                                     .frame(height: 3)
                                 
                                 RoundedRectangle(cornerRadius: 1)
@@ -906,16 +919,16 @@ struct TaskRowView: View {
                     }) {
                         Text(L10n.cancel)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.white.opacity(isHoveringCancelDelete ? 0.9 : 0.6))
+                            .foregroundColor(.primary.opacity(isHoveringCancelDelete ? 0.9 : 0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .fill(isHoveringCancelDelete ? Color.white.opacity(0.12) : Color.white.opacity(0.04))
+                                    .fill(isHoveringCancelDelete ? Color.primary.opacity(0.12) : Color.primary.opacity(0.04))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .stroke(Color.white.opacity(isHoveringCancelDelete ? 0.2 : 0.08), lineWidth: 0.5)
+                                    .stroke(Color.primary.opacity(isHoveringCancelDelete ? 0.2 : 0.08), lineWidth: 0.5)
                             )
                     }
                     .buttonStyle(.plain)
@@ -957,11 +970,11 @@ struct TaskRowView: View {
                                 .frame(width: 20, height: 20)
                                 .background(
                                     RoundedRectangle(cornerRadius: 4)
-                                        .fill(isHoveringCancel ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
+                                        .fill(isHoveringCancel ? Color.primary.opacity(0.15) : Color.primary.opacity(0.04))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4)
-                                        .stroke(Color.white.opacity(isHoveringCancel ? 0.25 : 0.08), lineWidth: 0.5)
+                                        .stroke(Color.primary.opacity(isHoveringCancel ? 0.25 : 0.08), lineWidth: 0.5)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -979,11 +992,11 @@ struct TaskRowView: View {
                                 .frame(width: 20, height: 20)
                                 .background(
                                     RoundedRectangle(cornerRadius: 4)
-                                        .fill(task.isEnabled ? (isHoveringStart ? Color.white.opacity(0.15) : Color.white.opacity(0.04)) : Color.clear)
+                                        .fill(task.isEnabled ? (isHoveringStart ? Color.primary.opacity(0.15) : Color.primary.opacity(0.04)) : Color.clear)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4)
-                                        .stroke(Color.white.opacity(task.isEnabled ? (isHoveringStart ? 0.25 : 0.08) : 0.04), lineWidth: 0.5)
+                                        .stroke(Color.primary.opacity(task.isEnabled ? (isHoveringStart ? 0.25 : 0.08) : 0.04), lineWidth: 0.5)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -1032,15 +1045,15 @@ struct TaskRowView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 10))
-                            .foregroundColor(isHoveringEllipsis ? .white : .white.opacity(0.4))
+                            .foregroundColor(isHoveringEllipsis ? .primary : .primary.opacity(0.4))
                             .frame(width: 20, height: 20)
                             .background(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .fill(isHoveringEllipsis ? Color.white.opacity(0.15) : Color.white.opacity(0.04))
+                                    .fill(isHoveringEllipsis ? Color.primary.opacity(0.15) : Color.primary.opacity(0.04))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 4)
-                                    .stroke(Color.white.opacity(isHoveringEllipsis ? 0.25 : 0.08), lineWidth: 0.5)
+                                    .stroke(Color.primary.opacity(isHoveringEllipsis ? 0.25 : 0.08), lineWidth: 0.5)
                             )
                     }
                     .menuStyle(.borderlessButton)
@@ -1060,10 +1073,10 @@ struct TaskRowView: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isHovering ? Color.white.opacity(0.06) : Color.white.opacity(0.03))
+                .fill(isHovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.white.opacity(0.05), lineWidth: 1)
+                        .stroke(Color.primary.opacity(0.05), lineWidth: 1)
                 )
         )
         .onHover { hovering in
@@ -1118,7 +1131,7 @@ struct TaskRowView: View {
         case .pending:
             return Color.orange.opacity(0.8)
         default:
-            return Color.white.opacity(0.4)
+            return Color.primary.opacity(0.4)
         }
     }
     
@@ -1193,15 +1206,15 @@ struct HistoryCopyButton: View {
         Button(action: action) {
             Image(systemName: "doc.on.doc")
                 .font(.system(size: 9))
-                .foregroundColor(isHovered ? .white : .white.opacity(0.4))
+                .foregroundColor(isHovered ? .primary : .primary.opacity(0.4))
                 .frame(width: 18, height: 18)
                 .background(
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(isHovered ? Color.white.opacity(0.12) : Color.white.opacity(0.04))
+                        .fill(isHovered ? Color.primary.opacity(0.12) : Color.primary.opacity(0.04))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color.white.opacity(isHovered ? 0.2 : 0.08), lineWidth: 0.5)
+                        .stroke(Color.primary.opacity(isHovered ? 0.2 : 0.08), lineWidth: 0.5)
                 )
                 .help(tooltip) // Add help tooltip to the image element inside plain button style to ensure it triggers correctly on macOS
         }

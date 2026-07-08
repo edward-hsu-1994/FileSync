@@ -97,4 +97,9 @@
 "label_source" = "Src:";
 "label_destination" = "Dst:";
 
+"appearance" = "Appearance";
+"theme_system" = "Auto";
+"theme_light" = "Light";
+"theme_dark" = "Dark";
+
 

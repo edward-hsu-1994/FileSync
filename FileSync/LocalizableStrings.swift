@@ -148,4 +148,10 @@ struct L10n {
     static var copied: String { localized("copied") }
     static var labelSource: String { localized("label_source") }
     static var labelDestination: String { localized("label_destination") }
+    
+    // Theme Preferences
+    static var appearance: String { localized("appearance") }
+    static var themeSystem: String { localized("theme_system") }
+    static var themeLight: String { localized("theme_light") }
+    static var themeDark: String { localized("theme_dark") }
 }

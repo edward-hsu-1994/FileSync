@@ -94,3 +94,8 @@
 "label_source" = "来源:";
 "label_destination" = "目的:";
 
+"appearance" = "外观";
+"theme_system" = "自动";
+"theme_light" = "浅色模式";
+"theme_dark" = "深色模式";
+

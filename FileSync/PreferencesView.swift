@@ -11,18 +11,31 @@ struct PreferencesView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var languageManager = LanguageManager.shared
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager.shared
+    @AppStorage("AppAppearance") private var appAppearance: String = "system"
+
+    private var preferredColorScheme: ColorScheme? {
+        switch appAppearance {
+        case "light":
+            return .light
+        case "dark":
+            return .dark
+        default:
+            return nil
+        }
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             Text(L10n.preferences)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(.primary)
 
             VStack(alignment: .leading, spacing: 12) {
+                // Language Settings
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.language)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(.primary.opacity(0.6))
 
                     Picker("", selection: $languageManager.selectedLanguage) {
                         Text(L10n.systemDefault).tag("system")
@@ -36,9 +49,28 @@ struct PreferencesView: View {
                     .pickerStyle(.menu)
                 }
 
+                // Appearance Settings
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.appearance)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.primary.opacity(0.6))
+
+                    Picker("", selection: $appAppearance) {
+                        Text(L10n.themeSystem).tag("system")
+                        Text(L10n.themeLight).tag("light")
+                        Text(L10n.themeDark).tag("dark")
+                    }
+                    .labelsHidden()
+                    .buttonSizing(.flexible)
+                    .pickerStyle(.menu)
+                    .onChange(of: appAppearance) { _, newValue in
+                        ThemeManager.applyAppearance(newValue)
+                    }
+                }
+
                 Toggle(L10n.launchAtLogin, isOn: $launchAtLoginManager.isEnabled)
                     .toggleStyle(.checkbox)
-                    .foregroundColor(.white)
+                    .foregroundColor(.primary)
             }
             .padding(.horizontal, 16)
 
@@ -54,8 +86,8 @@ struct PreferencesView: View {
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 16)
-        .frame(width: 320, height: 200)
+        .frame(width: 320, height: 240)
         .background(VisualEffectView())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(preferredColorScheme)
     }
 }

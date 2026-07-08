@@ -11,6 +11,18 @@ import AppKit
 struct TaskFormView: View {
     let title: String
     @Binding var detectedVolumes: [VolumeInfo]
+    @AppStorage("AppAppearance") private var appAppearance: String = "system"
+    
+    private var preferredColorScheme: ColorScheme? {
+        switch appAppearance {
+        case "light":
+            return .light
+        case "dark":
+            return .dark
+        default:
+            return nil
+        }
+    }
     
     private var task: SyncTask?
     
@@ -153,7 +165,7 @@ struct TaskFormView: View {
         VStack(spacing: 12) {
             Text(title)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(.primary)
                 .padding(.top, 12)
             
             VStack(alignment: .leading, spacing: 10) {
@@ -161,7 +173,7 @@ struct TaskFormView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.taskName)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(.primary.opacity(0.6))
                     
                     TextField(L10n.taskNamePlaceholder, text: $taskName)
                         .textFieldStyle(.roundedBorder)
@@ -171,7 +183,7 @@ struct TaskFormView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.triggerType)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(.primary.opacity(0.6))
                     
                     Picker("", selection: $triggerType) {
                         Text(L10n.triggerManual).tag(SyncTriggerType.manual)
@@ -188,7 +200,7 @@ struct TaskFormView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.detectedVolumes)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.primary.opacity(0.6))
                         
                         HStack(spacing: 8) {
                             Picker("", selection: $triggerDevicePath) {
@@ -208,13 +220,13 @@ struct TaskFormView: View {
                         
                         Text(L10n.triggerDeviceError)
                             .font(.system(size: 9))
-                            .foregroundColor(isDevicePathValid ? .white.opacity(0.4) : .red.opacity(0.8))
+                            .foregroundColor(isDevicePathValid ? .primary.opacity(0.4) : .red.opacity(0.8))
                     }
                 } else if triggerType == .interval {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.triggerFrequency)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.primary.opacity(0.6))
                         
                         Picker("", selection: $triggerInterval) {
                             Text(String(format: L10n.minutesFormat, 5)).tag(5)
@@ -233,7 +245,7 @@ struct TaskFormView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.sourceFolder)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(.primary.opacity(0.6))
                     
                     HStack {
                         TextField(L10n.sourceFolderPlaceholder, text: $sourcePath)
@@ -263,7 +275,7 @@ struct TaskFormView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.destinationFolder)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(.primary.opacity(0.6))
                     
                     HStack {
                         TextField(L10n.destinationFolderPlaceholder, text: $destinationPath)
@@ -357,7 +369,7 @@ struct TaskFormView: View {
         }
         .frame(width: 420, height: triggerType == .device || triggerType == .interval ? 430 : 380)
         .background(VisualEffectView())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(preferredColorScheme)
     }
 }
 
@@ -371,15 +383,15 @@ struct RefreshVolumesButton: View {
         Button(action: action) {
             Image(systemName: "arrow.clockwise")
                 .font(.system(size: 9))
-                .foregroundColor(isHovered ? .white : .white.opacity(0.5))
+                .foregroundColor(isHovered ? .primary : .primary.opacity(0.5))
                 .frame(width: 20, height: 20)
                 .background(
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(isHovered ? Color.white.opacity(0.12) : Color.white.opacity(0.04))
+                        .fill(isHovered ? Color.primary.opacity(0.12) : Color.primary.opacity(0.04))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color.white.opacity(isHovered ? 0.2 : 0.08), lineWidth: 0.5)
+                        .stroke(Color.primary.opacity(isHovered ? 0.2 : 0.08), lineWidth: 0.5)
                 )
                 .help(tooltip) // Ensure tooltip triggers on image in plain button style
         }

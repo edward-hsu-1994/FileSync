@@ -97,4 +97,9 @@
 "label_source" = "來源:";
 "label_destination" = "目的:";
 
+"appearance" = "外觀";
+"theme_system" = "自動";
+"theme_light" = "淺色模式";
+"theme_dark" = "深色模式";
+
 
