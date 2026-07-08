@@ -154,4 +154,5 @@ struct L10n {
     static var themeSystem: String { localized("theme_system") }
     static var themeLight: String { localized("theme_light") }
     static var themeDark: String { localized("theme_dark") }
+    static var privacyPolicy: String { localized("privacy_policy") }
 }

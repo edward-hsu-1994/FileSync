@@ -161,13 +161,24 @@ struct AboutView: View {
                 if selectedTab == 0 {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "link")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.primary.opacity(0.5))
-                                Link("https://github.com/edward-hsu-1994/FileSync", destination: URL(string: "https://github.com/edward-hsu-1994/FileSync")!)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(Color(red: 0.15, green: 0.65, blue: 0.95))
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "link")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.primary.opacity(0.5))
+                                    Link("GitHub: edward-hsu-1994/FileSync", destination: URL(string: "https://github.com/edward-hsu-1994/FileSync")!)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(Color(red: 0.15, green: 0.65, blue: 0.95))
+                                }
+                                
+                                HStack(spacing: 6) {
+                                    Image(systemName: "doc.text")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.primary.opacity(0.5))
+                                    Link(L10n.privacyPolicy, destination: URL(string: "https://raw.githubusercontent.com/edward-hsu-1994/FileSync/refs/heads/main/PRIVACY.md")!)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(Color(red: 0.15, green: 0.65, blue: 0.95))
+                                }
                             }
                             .padding(.bottom, 4)
                             
