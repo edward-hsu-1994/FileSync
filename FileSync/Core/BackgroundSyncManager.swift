@@ -9,6 +9,79 @@ import Foundation
 import SwiftData
 import AppKit
 
+private nonisolated struct WatcherSourceConfig: Sendable, Equatable {
+    let path: String
+    let bookmark: Data?
+}
+
+private nonisolated struct TaskScheduleSnapshot: Sendable, Equatable {
+    let id: UUID
+    let isEnabled: Bool
+    let triggerType: SyncTriggerType
+    let triggerDevicePath: String?
+    let triggerInterval: Int?
+    let sourcePath: String
+    let sourceBookmark: Data?
+    let destinationPath: String
+    let destinationBookmark: Data?
+
+    init(
+        id: UUID,
+        isEnabled: Bool,
+        triggerType: SyncTriggerType,
+        triggerDevicePath: String?,
+        triggerInterval: Int?,
+        sourcePath: String,
+        sourceBookmark: Data?,
+        destinationPath: String,
+        destinationBookmark: Data?
+    ) {
+        self.id = id
+        self.isEnabled = isEnabled
+        self.triggerType = triggerType
+        self.triggerDevicePath = triggerDevicePath
+        self.triggerInterval = triggerInterval
+        self.sourcePath = sourcePath
+        self.sourceBookmark = sourceBookmark
+        self.destinationPath = destinationPath
+        self.destinationBookmark = destinationBookmark
+    }
+
+    init(task: SyncTaskDataModel) {
+        self.init(
+            id: task.id,
+            isEnabled: task.isEnabled,
+            triggerType: task.triggerType,
+            triggerDevicePath: task.triggerDevicePath,
+            triggerInterval: task.triggerInterval,
+            sourcePath: task.sourcePath,
+            sourceBookmark: task.sourceBookmark,
+            destinationPath: task.destinationPath,
+            destinationBookmark: task.destinationBookmark
+        )
+    }
+
+    func withSourceBookmark(_ bookmark: Data) -> TaskScheduleSnapshot {
+        TaskScheduleSnapshot(
+            id: id,
+            isEnabled: isEnabled,
+            triggerType: triggerType,
+            triggerDevicePath: triggerDevicePath,
+            triggerInterval: triggerInterval,
+            sourcePath: sourcePath,
+            sourceBookmark: bookmark,
+            destinationPath: destinationPath,
+            destinationBookmark: destinationBookmark
+        )
+    }
+}
+
+private nonisolated struct DetachedReconcileResult: Sendable {
+    let snapshots: [TaskScheduleSnapshot]
+    let readyDeviceTaskIds: Set<UUID>
+    let resolvedWatchers: [UUID: SecurityScopedBookmarkResolver.ResolvedAccess]
+}
+
 /// BackgroundSyncManager orchestrates automatic triggers for SyncTasks.
 /// It coordinates periodic timers, real-time file system watchers (FSEvents), and external volume mount detections.
 @MainActor
@@ -17,6 +90,7 @@ final class BackgroundSyncManager {
 
     private let settleDelay: Duration
     private let realtimeThrottleInterval: Duration
+    private let saveCoalesceDelay: Duration
     private let bookmarkResolver: @Sendable (String, Data?) -> SecurityScopedBookmarkResolver.ResolvedAccess
     private let accessibilityChecker: @Sendable (String, Data?) -> Bool
 
@@ -24,13 +98,16 @@ final class BackgroundSyncManager {
     private weak var syncCoordinator: SyncCoordinator?
     private weak var volumeMonitor: VolumeMonitor?
     private var saveObserver: (any NSObjectProtocol)?
+    private var saveCoalesceTask: Task<Void, Never>?
     private var mountTasks: [UUID: Task<Void, Never>] = [:]
     private var isStarted = false
+    private var reconcileGeneration: UInt64 = 0
 
-    // Monitors and timers indexed by Task ID
+    // Monitors, timers, and cached snapshots indexed by Task ID
     private var fileWatchers: [UUID: FileWatcher] = [:]
-    private var watcherSourceConfigs: [UUID: (path: String, bookmark: Data?)] = [:]
+    private var watcherSourceConfigs: [UUID: WatcherSourceConfig] = [:]
     private var intervalTimers: [UUID: (intervalMinutes: Int, timer: Timer)] = [:]
+    private var lastScheduleSnapshots: [UUID: TaskScheduleSnapshot] = [:]
 
     // Throttling, trailing coalescing, and mid-sync resync state indexed by Task ID
     private var lastTriggeredTimes: [UUID: ContinuousClock.Instant] = [:]
@@ -40,11 +117,13 @@ final class BackgroundSyncManager {
     internal init(
         settleDelay: Duration = .seconds(1.5),
         realtimeThrottleInterval: Duration = .seconds(5),
+        saveCoalesceDelay: Duration = .milliseconds(30),
         accessibilityChecker: @escaping @Sendable (String, Data?) -> Bool = TaskValidation.isDirectoryAccessible,
         bookmarkResolver: @escaping @Sendable (String, Data?) -> SecurityScopedBookmarkResolver.ResolvedAccess = SecurityScopedBookmarkResolver.resolveAndStartAccess
     ) {
         self.settleDelay = settleDelay
         self.realtimeThrottleInterval = realtimeThrottleInterval
+        self.saveCoalesceDelay = saveCoalesceDelay
         self.accessibilityChecker = accessibilityChecker
         self.bookmarkResolver = bookmarkResolver
     }
@@ -76,7 +155,7 @@ final class BackgroundSyncManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.refreshTasks()
+                self?.scheduleCoalescedReconcile()
             }
         }
 
@@ -89,6 +168,10 @@ final class BackgroundSyncManager {
     /// Stops all timers, file watchers, and observers.
     func stop() {
         isStarted = false
+        reconcileGeneration &+= 1
+
+        saveCoalesceTask?.cancel()
+        saveCoalesceTask = nil
 
         for (_, task) in mountTasks {
             task.cancel()
@@ -122,6 +205,7 @@ final class BackgroundSyncManager {
         }
         fileWatchers.removeAll()
         watcherSourceConfigs.removeAll()
+        lastScheduleSnapshots.removeAll()
 
         lastTriggeredTimes.removeAll()
     }
@@ -145,20 +229,48 @@ final class BackgroundSyncManager {
                 }
 
                 let previouslyWatchedIds = Set(self.fileWatchers.keys)
-                self.refreshTasks()
-
-                let context = ModelContext(modelContainer)
+                let mainContext = modelContainer.mainContext
                 let descriptor = FetchDescriptor<SyncTaskDataModel>()
-                guard let tasks = try? context.fetch(descriptor) else { return }
+                guard let tasks = try? mainContext.fetch(descriptor) else { return }
+
+                let snapshots = tasks.map(TaskScheduleSnapshot.init)
+                let snapshotsById = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
+
+                self.reconcileGeneration &+= 1
+                let generation = self.reconcileGeneration
+                let cachedWatcherConfigs = self.watcherSourceConfigs
+                let activeWatcherIds = Set(self.fileWatchers.keys)
+                let accessibilityChecker = self.accessibilityChecker
+                let bookmarkResolver = self.bookmarkResolver
+
+                let detachedTask = Task.detached {
+                    Self.computeDetachedReconcile(
+                        snapshots: snapshots,
+                        cachedWatcherConfigs: cachedWatcherConfigs,
+                        activeWatcherIds: activeWatcherIds,
+                        accessibilityChecker: accessibilityChecker,
+                        bookmarkResolver: bookmarkResolver
+                    )
+                }
+                guard let result = await detachedTask.value else { return }
+
+                guard !Task.isCancelled,
+                      self.isStarted,
+                      generation == self.reconcileGeneration else {
+                    Self.stopAllAccesses(result)
+                    return
+                }
+
+                self.applyDetachedReconcileResult(result, snapshotsById: snapshotsById)
 
                 let mountedPath = mountedURL?.standardizedFileURL.path
-                for task in tasks where task.isEnabled && task.triggerType == .device {
-                    guard Self.isDeviceTaskReady(task, accessibilityChecker: self.accessibilityChecker) else {
+                for snapshot in result.snapshots where snapshot.isEnabled && snapshot.triggerType == .device {
+                    guard result.readyDeviceTaskIds.contains(snapshot.id) else {
                         continue
                     }
 
                     let matchesMountedVolume: Bool
-                    if let mountedPath, let devicePath = task.triggerDevicePath {
+                    if let mountedPath, let devicePath = snapshot.triggerDevicePath {
                         let normalizedDevicePath = URL(fileURLWithPath: devicePath).standardizedFileURL.path
                         matchesMountedVolume = normalizedDevicePath == mountedPath
                             || TaskValidation.isPath(normalizedDevicePath, insideVolume: mountedPath)
@@ -166,9 +278,9 @@ final class BackgroundSyncManager {
                         matchesMountedVolume = false
                     }
 
-                    let becameNewlyAccessible = !previouslyWatchedIds.contains(task.id)
+                    let becameNewlyAccessible = !previouslyWatchedIds.contains(snapshot.id)
                     if matchesMountedVolume || becameNewlyAccessible {
-                        self.triggerSync(taskId: task.id)
+                        self.triggerSync(taskId: snapshot.id)
                     }
                 }
             }
@@ -184,22 +296,40 @@ final class BackgroundSyncManager {
         _ task: SyncTaskDataModel,
         accessibilityChecker: @Sendable (String, Data?) -> Bool = TaskValidation.isDirectoryAccessible
     ) -> Bool {
-        guard let devicePath = task.triggerDevicePath,
+        isDeviceTaskReady(
+            triggerDevicePath: task.triggerDevicePath,
+            sourcePath: task.sourcePath,
+            sourceBookmark: task.sourceBookmark,
+            destinationPath: task.destinationPath,
+            destinationBookmark: task.destinationBookmark,
+            accessibilityChecker: accessibilityChecker
+        )
+    }
+
+    private nonisolated static func isDeviceTaskReady(
+        triggerDevicePath: String?,
+        sourcePath: String,
+        sourceBookmark: Data?,
+        destinationPath: String,
+        destinationBookmark: Data?,
+        accessibilityChecker: @Sendable (String, Data?) -> Bool
+    ) -> Bool {
+        guard let devicePath = triggerDevicePath,
               !devicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return false
         }
 
         guard TaskValidation.isDevicePathValid(
             triggerDevicePath: devicePath,
-            sourcePath: task.sourcePath,
-            destinationPath: task.destinationPath
+            sourcePath: sourcePath,
+            destinationPath: destinationPath
         ) else {
             return false
         }
 
         guard accessibilityChecker(devicePath, nil),
-              accessibilityChecker(task.sourcePath, task.sourceBookmark),
-              accessibilityChecker(task.destinationPath, task.destinationBookmark) else {
+              accessibilityChecker(sourcePath, sourceBookmark),
+              accessibilityChecker(destinationPath, destinationBookmark) else {
             return false
         }
 
@@ -209,10 +339,13 @@ final class BackgroundSyncManager {
     /// Scans the database and reconciles currently active FSEvent monitors and timers.
     func refreshTasks() {
         guard let modelContainer else { return }
-        let context = ModelContext(modelContainer)
+        reconcileGeneration &+= 1
 
+        let context = modelContainer.mainContext
         let descriptor = FetchDescriptor<SyncTaskDataModel>()
         guard let tasks = try? context.fetch(descriptor) else { return }
+
+        lastScheduleSnapshots = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, TaskScheduleSnapshot(task: $0)) })
 
         var activeWatcherIds = Set<UUID>()
         var activeTimerIds = Set<UUID>()
@@ -223,7 +356,7 @@ final class BackgroundSyncManager {
             // 1. Process Timers (Interval Trigger)
             if task.triggerType == .interval, let interval = task.triggerInterval, interval > 0 {
                 activeTimerIds.insert(task.id)
-                setupTimer(for: task, intervalMinutes: interval)
+                setupTimer(for: task.id, intervalMinutes: interval)
             }
 
             // 2. Process File System Watchers
@@ -233,26 +366,12 @@ final class BackgroundSyncManager {
 
             if isRealtime || isDeviceReady {
                 activeWatcherIds.insert(task.id)
-                setupWatcher(for: task)
+                setupWatcher(for: TaskScheduleSnapshot(task: task))
             }
         }
 
-        // Clean up obsolete timers
-        for taskId in intervalTimers.keys where !activeTimerIds.contains(taskId) {
-            intervalTimers[taskId]?.timer.invalidate()
-            intervalTimers.removeValue(forKey: taskId)
-        }
-
-        // Clean up obsolete watchers
-        for taskId in fileWatchers.keys where !activeWatcherIds.contains(taskId) {
-            fileWatchers[taskId]?.stop()
-            fileWatchers.removeValue(forKey: taskId)
-            watcherSourceConfigs.removeValue(forKey: taskId)
-            trailingSyncTasks[taskId]?.cancel()
-            trailingSyncTasks.removeValue(forKey: taskId)
-            needsResyncTaskIds.remove(taskId)
-            lastTriggeredTimes.removeValue(forKey: taskId)
-        }
+        cleanupObsoleteTimers(retaining: activeTimerIds)
+        cleanupObsoleteWatchers(retaining: activeWatcherIds)
     }
 
     // MARK: - Internal Test Seams
@@ -275,8 +394,183 @@ final class BackgroundSyncManager {
 
     // MARK: - Private Helpers
 
-    private func setupTimer(for task: SyncTaskDataModel, intervalMinutes: Int) {
-        if let existing = intervalTimers[task.id] {
+    private func scheduleCoalescedReconcile() {
+        guard isStarted else { return }
+        saveCoalesceTask?.cancel()
+        let delay = saveCoalesceDelay
+        saveCoalesceTask = Task { @MainActor [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay, clock: .continuous)
+            }
+            guard !Task.isCancelled, let self, self.isStarted else { return }
+            self.saveCoalesceTask = nil
+            await self.reconcileFromStoreOffMainThread()
+        }
+    }
+
+    private func reconcileFromStoreOffMainThread() async {
+        guard isStarted, let modelContainer else { return }
+        let mainContext = modelContainer.mainContext
+        let descriptor = FetchDescriptor<SyncTaskDataModel>()
+        guard let tasks = try? mainContext.fetch(descriptor) else { return }
+
+        let snapshots = tasks.map(TaskScheduleSnapshot.init)
+        let snapshotsById = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
+        if snapshotsById == lastScheduleSnapshots {
+            return
+        }
+
+        reconcileGeneration &+= 1
+        let generation = reconcileGeneration
+        let cachedWatcherConfigs = watcherSourceConfigs
+        let activeWatcherIds = Set(fileWatchers.keys)
+        let accessibilityChecker = self.accessibilityChecker
+        let bookmarkResolver = self.bookmarkResolver
+
+        let detachedTask = Task.detached {
+            Self.computeDetachedReconcile(
+                snapshots: snapshots,
+                cachedWatcherConfigs: cachedWatcherConfigs,
+                activeWatcherIds: activeWatcherIds,
+                accessibilityChecker: accessibilityChecker,
+                bookmarkResolver: bookmarkResolver
+            )
+        }
+        let result = await detachedTask.value
+
+        guard !Task.isCancelled,
+              isStarted,
+              generation == reconcileGeneration else {
+            Self.stopAllAccesses(result)
+            return
+        }
+
+        applyDetachedReconcileResult(result, snapshotsById: snapshotsById)
+    }
+
+    private nonisolated static func computeDetachedReconcile(
+        snapshots: [TaskScheduleSnapshot],
+        cachedWatcherConfigs: [UUID: WatcherSourceConfig],
+        activeWatcherIds: Set<UUID>,
+        accessibilityChecker: @Sendable (String, Data?) -> Bool,
+        bookmarkResolver: @Sendable (String, Data?) -> SecurityScopedBookmarkResolver.ResolvedAccess
+    ) -> DetachedReconcileResult? {
+        var readyDeviceTaskIds = Set<UUID>()
+        var resolvedWatchers: [UUID: SecurityScopedBookmarkResolver.ResolvedAccess] = [:]
+
+        for snapshot in snapshots where snapshot.isEnabled {
+            if Task.isCancelled {
+                for access in resolvedWatchers.values {
+                    SecurityScopedBookmarkResolver.stopAccess(access)
+                }
+                return nil
+            }
+
+            let isRealtime = snapshot.triggerType == .realtime
+            let isDeviceReady = snapshot.triggerType == .device && isDeviceTaskReady(
+                triggerDevicePath: snapshot.triggerDevicePath,
+                sourcePath: snapshot.sourcePath,
+                sourceBookmark: snapshot.sourceBookmark,
+                destinationPath: snapshot.destinationPath,
+                destinationBookmark: snapshot.destinationBookmark,
+                accessibilityChecker: accessibilityChecker
+            )
+
+            if isDeviceReady {
+                readyDeviceTaskIds.insert(snapshot.id)
+            }
+
+            if isRealtime || isDeviceReady {
+                if activeWatcherIds.contains(snapshot.id),
+                   let cached = cachedWatcherConfigs[snapshot.id],
+                   cached.path == snapshot.sourcePath,
+                   cached.bookmark == snapshot.sourceBookmark {
+                    continue
+                }
+                resolvedWatchers[snapshot.id] = bookmarkResolver(snapshot.sourcePath, snapshot.sourceBookmark)
+            }
+        }
+
+        if Task.isCancelled {
+            for access in resolvedWatchers.values {
+                SecurityScopedBookmarkResolver.stopAccess(access)
+            }
+            return nil
+        }
+
+        return DetachedReconcileResult(
+            snapshots: snapshots,
+            readyDeviceTaskIds: readyDeviceTaskIds,
+            resolvedWatchers: resolvedWatchers
+        )
+    }
+
+    private nonisolated static func stopAllAccesses(_ result: DetachedReconcileResult?) {
+        guard let result else { return }
+        for access in result.resolvedWatchers.values {
+            SecurityScopedBookmarkResolver.stopAccess(access)
+        }
+    }
+
+    private func applyDetachedReconcileResult(
+        _ result: DetachedReconcileResult?,
+        snapshotsById: [UUID: TaskScheduleSnapshot]
+    ) {
+        guard let result else { return }
+
+        var remainingAccesses = result.resolvedWatchers
+        defer {
+            for access in remainingAccesses.values {
+                SecurityScopedBookmarkResolver.stopAccess(access)
+            }
+        }
+
+        lastScheduleSnapshots = snapshotsById
+
+        var activeWatcherIds = Set<UUID>()
+        var activeTimerIds = Set<UUID>()
+
+        for snapshot in result.snapshots where snapshot.isEnabled {
+            if snapshot.triggerType == .interval, let interval = snapshot.triggerInterval, interval > 0 {
+                activeTimerIds.insert(snapshot.id)
+                setupTimer(for: snapshot.id, intervalMinutes: interval)
+            }
+
+            let isRealtime = snapshot.triggerType == .realtime
+            let isDeviceReady = result.readyDeviceTaskIds.contains(snapshot.id)
+            if isRealtime || isDeviceReady {
+                activeWatcherIds.insert(snapshot.id)
+                if let access = remainingAccesses.removeValue(forKey: snapshot.id) {
+                    applyResolvedWatcherAccess(access, for: snapshot)
+                }
+            }
+        }
+
+        cleanupObsoleteTimers(retaining: activeTimerIds)
+        cleanupObsoleteWatchers(retaining: activeWatcherIds)
+    }
+
+    private func cleanupObsoleteTimers(retaining activeTimerIds: Set<UUID>) {
+        for taskId in intervalTimers.keys where !activeTimerIds.contains(taskId) {
+            intervalTimers[taskId]?.timer.invalidate()
+            intervalTimers.removeValue(forKey: taskId)
+        }
+    }
+
+    private func cleanupObsoleteWatchers(retaining activeWatcherIds: Set<UUID>) {
+        for taskId in fileWatchers.keys where !activeWatcherIds.contains(taskId) {
+            fileWatchers[taskId]?.stop()
+            fileWatchers.removeValue(forKey: taskId)
+            watcherSourceConfigs.removeValue(forKey: taskId)
+            trailingSyncTasks[taskId]?.cancel()
+            trailingSyncTasks.removeValue(forKey: taskId)
+            needsResyncTaskIds.remove(taskId)
+            lastTriggeredTimes.removeValue(forKey: taskId)
+        }
+    }
+
+    private func setupTimer(for taskId: UUID, intervalMinutes: Int) {
+        if let existing = intervalTimers[taskId] {
             if existing.intervalMinutes == intervalMinutes {
                 return
             }
@@ -284,42 +578,51 @@ final class BackgroundSyncManager {
         }
 
         let intervalSeconds = TimeInterval(intervalMinutes * 60)
-        let taskId = task.id
         let timer = Timer.scheduledTimer(withTimeInterval: intervalSeconds, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.triggerSync(taskId: taskId)
             }
         }
-        intervalTimers[task.id] = (intervalMinutes: intervalMinutes, timer: timer)
+        intervalTimers[taskId] = (intervalMinutes: intervalMinutes, timer: timer)
     }
 
-    private func setupWatcher(for task: SyncTaskDataModel) {
-        if fileWatchers[task.id] != nil,
-           let cached = watcherSourceConfigs[task.id],
-           cached.path == task.sourcePath,
-           cached.bookmark == task.sourceBookmark {
+    private func setupWatcher(for snapshot: TaskScheduleSnapshot) {
+        if fileWatchers[snapshot.id] != nil,
+           let cached = watcherSourceConfigs[snapshot.id],
+           cached.path == snapshot.sourcePath,
+           cached.bookmark == snapshot.sourceBookmark {
             return
         }
 
-        let access = bookmarkResolver(task.sourcePath, task.sourceBookmark)
-        let watchPath = access.url.path
-        let effectiveBookmark = access.refreshedBookmark ?? task.sourceBookmark
+        let access = bookmarkResolver(snapshot.sourcePath, snapshot.sourceBookmark)
+        applyResolvedWatcherAccess(access, for: snapshot)
+    }
 
-        if let existingWatcher = fileWatchers[task.id],
+    private func applyResolvedWatcherAccess(
+        _ access: SecurityScopedBookmarkResolver.ResolvedAccess,
+        for snapshot: TaskScheduleSnapshot
+    ) {
+        let watchPath = access.url.path
+        let effectiveBookmark = access.refreshedBookmark ?? snapshot.sourceBookmark
+
+        if let existingWatcher = fileWatchers[snapshot.id],
            existingWatcher.watchedPath == watchPath,
-           existingWatcher.configuredSourcePath == task.sourcePath {
+           existingWatcher.configuredSourcePath == snapshot.sourcePath {
             SecurityScopedBookmarkResolver.stopAccess(access)
-            watcherSourceConfigs[task.id] = (path: task.sourcePath, bookmark: effectiveBookmark)
+            watcherSourceConfigs[snapshot.id] = WatcherSourceConfig(
+                path: snapshot.sourcePath,
+                bookmark: effectiveBookmark
+            )
         } else {
-            if let existingWatcher = fileWatchers[task.id] {
+            if let existingWatcher = fileWatchers[snapshot.id] {
                 existingWatcher.stop()
-                fileWatchers.removeValue(forKey: task.id)
+                fileWatchers.removeValue(forKey: snapshot.id)
             }
 
-            let taskId = task.id
+            let taskId = snapshot.id
             let watcher = FileWatcher(
                 access: access,
-                configuredSourcePath: task.sourcePath
+                configuredSourcePath: snapshot.sourcePath
             ) { [weak self] in
                 Task { @MainActor [weak self] in
                     self?.triggerSyncWithThrottling(taskId: taskId)
@@ -327,14 +630,18 @@ final class BackgroundSyncManager {
             }
 
             watcher.start()
-            fileWatchers[task.id] = watcher
-            watcherSourceConfigs[task.id] = (path: task.sourcePath, bookmark: effectiveBookmark)
+            fileWatchers[snapshot.id] = watcher
+            watcherSourceConfigs[snapshot.id] = WatcherSourceConfig(
+                path: snapshot.sourcePath,
+                bookmark: effectiveBookmark
+            )
         }
 
         if let refreshed = access.refreshedBookmark,
-           refreshed != task.sourceBookmark,
+           refreshed != snapshot.sourceBookmark,
            let modelContainer {
-            let taskId = task.id
+            let taskId = snapshot.id
+            lastScheduleSnapshots[taskId] = (lastScheduleSnapshots[taskId] ?? snapshot).withSourceBookmark(refreshed)
             let mainContext = modelContainer.mainContext
             let descriptor = FetchDescriptor<SyncTaskDataModel>(
                 predicate: #Predicate<SyncTaskDataModel> { $0.id == taskId }

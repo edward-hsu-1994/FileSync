@@ -492,4 +492,166 @@ struct BackgroundSyncManagerTests {
         #expect(resolverCount.withLock { $0 } == 2)
         #expect(manager.activeWatcherIdentity(for: task.id) == initialWatcherId)
     }
+
+    @Test
+    func runsDataOnlySavesDoNotInvokeAccessibilityOrBookmarkResolver() async throws {
+        let baseDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sourceDir = baseDir.appendingPathComponent("Source")
+        let deviceMount = baseDir.appendingPathComponent("USBDrive")
+        let destDir = deviceMount.appendingPathComponent("Backup")
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let accessibilityCount = Mutex(0)
+        let resolverCount = Mutex(0)
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = RecordingSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            saveCoalesceDelay: .milliseconds(20),
+            accessibilityChecker: { _, _ in
+                accessibilityCount.withLock { $0 += 1 }
+                return true
+            },
+            bookmarkResolver: { path, _ in
+                resolverCount.withLock { $0 += 1 }
+                return SecurityScopedBookmarkResolver.ResolvedAccess(
+                    url: URL(fileURLWithPath: path),
+                    isSecurityScoped: false,
+                    refreshedBookmark: nil,
+                    didResolveFromBookmark: false
+                )
+            }
+        )
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Device History Task",
+            sourcePath: sourceDir.path,
+            sourceBookmark: nil,
+            destinationPath: destDir.path,
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .device,
+            triggerDevicePath: deviceMount.path,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+        let baselineAccessibility = accessibilityCount.withLock { $0 }
+        let baselineResolver = resolverCount.withLock { $0 }
+        #expect(baselineAccessibility > 0)
+        #expect(baselineResolver == 1)
+
+        // Rapid saves modifying only run history / status fields must incur zero I/O checks.
+        for index in 1...3 {
+            let run = SyncRun(
+                status: .success,
+                startTime: Date(),
+                endTime: Date(),
+                message: "Completed #\(index)",
+                progress: 1.0
+            )
+            task.applyCompletedRun(run)
+            try container.mainContext.save()
+        }
+
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(accessibilityCount.withLock { $0 } == baselineAccessibility)
+        #expect(resolverCount.withLock { $0 } == baselineResolver)
+    }
+
+    @Test
+    func scheduleChangeSavesCoalesceAndExecuteIOOffMainThread() async throws {
+        let baseDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source1 = baseDir.appendingPathComponent("Source1")
+        let source2 = baseDir.appendingPathComponent("Source2")
+        let deviceMount = baseDir.appendingPathComponent("USBDrive")
+        let destDir = deviceMount.appendingPathComponent("Backup")
+        try FileManager.default.createDirectory(at: source1, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: source2, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let accessibilityThreads = Mutex<[Bool]>([])
+        let resolverPathsAndThreads = Mutex<[(path: String, isMainThread: Bool)]>([])
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = RecordingSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            saveCoalesceDelay: .milliseconds(60),
+            accessibilityChecker: { _, _ in
+                accessibilityThreads.withLock { $0.append(Thread.isMainThread) }
+                return true
+            },
+            bookmarkResolver: { path, _ in
+                resolverPathsAndThreads.withLock { $0.append((path, Thread.isMainThread)) }
+                return SecurityScopedBookmarkResolver.ResolvedAccess(
+                    url: URL(fileURLWithPath: path),
+                    isSecurityScoped: false,
+                    refreshedBookmark: nil,
+                    didResolveFromBookmark: false
+                )
+            }
+        )
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Coalesced Off-Main Task",
+            sourcePath: source1.path,
+            sourceBookmark: nil,
+            destinationPath: destDir.path,
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .device,
+            triggerDevicePath: deviceMount.path,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+        #expect(manager.activeWatcherPath(for: task.id) == source1.path)
+
+        // Reset tracking after synchronous start().
+        accessibilityThreads.withLock { $0.removeAll() }
+        resolverPathsAndThreads.withLock { $0.removeAll() }
+
+        // Rapid saves coalesce so only the final path (source2) is resolved off the main thread.
+        let intermediateSource = baseDir.appendingPathComponent("Intermediate")
+        try FileManager.default.createDirectory(at: intermediateSource, withIntermediateDirectories: true)
+        task.sourcePath = intermediateSource.path
+        try container.mainContext.save()
+        task.sourcePath = source2.path
+        try container.mainContext.save()
+
+        await waitUntil { manager.activeWatcherPath(for: task.id) == source2.path }
+
+        let recordedAccessibilityThreads = accessibilityThreads.withLock { $0 }
+        let recordedResolves = resolverPathsAndThreads.withLock { $0 }
+        #expect(!recordedAccessibilityThreads.isEmpty)
+        #expect(recordedAccessibilityThreads.allSatisfy { !$0 })
+        #expect(recordedResolves.count == 1)
+        #expect(recordedResolves.first?.path == source2.path)
+        #expect(recordedResolves.first?.isMainThread == false)
+    }
 }
