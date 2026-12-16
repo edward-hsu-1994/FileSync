@@ -14,7 +14,7 @@ struct RsyncOutputParserTests {
             ("     42,000  42%  120.50kB/s    0:00:02", 0.42),
             ("    100,000 100%   1.23MB/s    0:00:05 (xfr#10, to-chk=0/10)", 1.0),
             ("    200,000 150%   9.99MB/s    0:00:01", 1.0),
-            ("  10% then 75% overall", 0.75)
+            ("    100,000  75%  500.00kB/s    0:00:01 (xfr#3, to-chk=1/4)", 0.75)
         ]
     )
     func parsesAndClampsProgressPercentages(line: String, expectedProgress: Double) {
@@ -53,10 +53,12 @@ struct RsyncOutputParserTests {
             "   \t  ",
             "./",
             "building file list ... done",
+            "sending incremental file list",
             "sent 1,234 bytes  received 56 bytes  2,580.00 bytes/sec",
             "total size is 1,048,576  speedup is 812.85",
             "xfr#1, to-chk=0/5",
-            "  50%  "
+            "xfr#2, ir-chk=3/10",
+            "    512  50%    1.00kB/s"
         ]
     )
     func filtersRsyncMetadataAndBlankLines(line: String) {
@@ -69,5 +71,21 @@ struct RsyncOutputParserTests {
         let parsed = RsyncOutputParser.parseLine("  subfolder/archive.zip  ")
         #expect(parsed.progress == nil)
         #expect(parsed.fileMessage == "subfolder/archive.zip")
+    }
+
+    @Test(
+        arguments: [
+            ("report_50%.pdf", "report_50%.pdf"),
+            ("100% done.txt", "100% done.txt"),
+            ("notes/sent items/summary.txt", "notes/sent items/summary.txt"),
+            ("sent items/doc.txt", "sent items/doc.txt"),
+            ("docs/total size is small.md", "docs/total size is small.md"),
+            ("  subfolder/100% archive.zip  ", "subfolder/100% archive.zip")
+        ]
+    )
+    func preservesFilenamesContainingPercentagesOrMetadataSubstrings(line: String, expectedFilename: String) {
+        let parsed = RsyncOutputParser.parseLine(line)
+        #expect(parsed.progress == nil)
+        #expect(parsed.fileMessage == expectedFilename)
     }
 }
