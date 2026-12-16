@@ -58,6 +58,7 @@
 "status_message_all_synced" = "All folders are synced";
 "preparing_sync" = "Preparing...";
 "sync_completed" = "Sync completed";
+"sync_completed_vanished_files" = "Sync completed (some source files vanished during transfer)";
 "stop_sync" = "Stop Sync";
 "sync_now" = "Sync Now";
 
@@ -66,6 +67,7 @@
 "error_destination_invalid" = "Destination directory does not exist or is invalid: %@";
 "error_rsync_not_found" = "Failed to locate the bundled rsync helper (searched: %@).";
 "error_sync_exit_code" = "Sync failed with exit code %d.";
+"error_sync_partial_transfer" = "Partial sync: some files could not be transferred due to errors (e.g., permissions).";
 "error_launch_rsync" = "Failed to launch rsync: %@";
 "error_database_init_title" = "Unable to Open Sync Database";
 "error_database_init_message" = "FileSync could not initialize its persistent store (%@). You can quit or continue in temporary in-memory mode (changes will not be saved after quitting).";

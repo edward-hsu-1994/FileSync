@@ -58,6 +58,7 @@
 "status_message_all_synced" = "所有資料夾均已同步";
 "preparing_sync" = "準備同步中...";
 "sync_completed" = "同步完成";
+"sync_completed_vanished_files" = "同步完成（部分來源檔案在傳輸期間已移除）";
 "stop_sync" = "停止同步";
 "sync_now" = "立即同步";
 
@@ -66,6 +67,7 @@
 "error_destination_invalid" = "目的地資料夾不存在或無效: %@";
 "error_rsync_not_found" = "找不到內建的 rsync 同步元件（搜尋路徑: %@）。";
 "error_sync_exit_code" = "同步失敗，結束代碼 %d。";
+"error_sync_partial_transfer" = "部分同步失敗：部分檔案因錯誤（例如權限不足）而無法傳輸。";
 "error_launch_rsync" = "無法啟動 rsync: %@";
 "error_database_init_title" = "無法開啟同步資料庫";
 "error_database_init_message" = "FileSync 無法初始化本機資料庫（%@）。您可以結束應用程式，或以暫時記憶體模式繼續使用（結束後將不會保留變更）。";

@@ -58,6 +58,7 @@
 "status_message_all_synced" = "所有文件夹均已同步";
 "preparing_sync" = "准备同步中...";
 "sync_completed" = "同步完成";
+"sync_completed_vanished_files" = "同步完成（部分来源文件在传输期间已移除）";
 "stop_sync" = "停止同步";
 "sync_now" = "立即同步";
 
@@ -66,6 +67,7 @@
 "error_destination_invalid" = "目的地文件夹不存在或无效: %@";
 "error_rsync_not_found" = "找不到内置的 rsync 同步组件（搜索路径: %@）。";
 "error_sync_exit_code" = "同步失败，退出代码 %d。";
+"error_sync_partial_transfer" = "部分同步失败：部分文件因错误（例如权限不足）而无法传输。";
 "error_launch_rsync" = "无法启动 rsync: %@";
 "error_database_init_title" = "无法打开同步数据库";
 "error_database_init_message" = "FileSync 无法初始化本地数据库（%@）。您可以退出应用，或以临时内存模式继续使用（退出后将不会保留更改）。";

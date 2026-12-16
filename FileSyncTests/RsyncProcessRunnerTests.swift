@@ -297,11 +297,10 @@ struct RsyncProcessRunnerTests {
         }
 
         let recorded = events.withLock { $0 }
-        guard case .failed(.processFailed(let exitCode, let stderr)) = recorded.last else {
-            Issue.record("Expected terminal .failed(.processFailed), got \(String(describing: recorded.last))")
+        guard case .failed(.partialTransfer(let stderr)) = recorded.last else {
+            Issue.record("Expected terminal .failed(.partialTransfer), got \(String(describing: recorded.last))")
             return
         }
-        #expect(exitCode != 0)
         #expect(stderr.localizedCaseInsensitiveContains("permission denied"))
         #expect(stderr.contains("locked-01.txt"))
         #expect(stderr.contains("locked-15.txt"))
@@ -406,11 +405,10 @@ struct RsyncProcessRunnerTests {
         }
 
         let recorded = events.withLock { $0 }
-        guard case .failed(.processFailed(let exitCode, let stderr)) = recorded.last else {
-            Issue.record("Expected terminal .failed(.processFailed), got \(String(describing: recorded.last))")
+        guard case .failed(.partialTransfer(let stderr)) = recorded.last else {
+            Issue.record("Expected terminal .failed(.partialTransfer), got \(String(describing: recorded.last))")
             return
         }
-        #expect(exitCode != 0)
         #expect(stderr.hasPrefix(PipeOutputCollector.truncationMarker))
         #expect(stderr.utf8.count <= PipeOutputCollector.maxSummaryBytes)
         #expect(!stderr.contains("unreadable-001-"))
@@ -419,5 +417,45 @@ struct RsyncProcessRunnerTests {
             .dropFirst(PipeOutputCollector.truncationMarker.count)
             .components(separatedBy: "\n")
         #expect(bodyLines.count <= PipeOutputCollector.maxSummaryLines)
+    }
+
+    @Test
+    func terminalEventDistinguishesExitCodes23And24AndLocalizedMessages() {
+        // Exit 24 (vanished source files) emits .completedWithWarning even if cancel raced after exit.
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 24, isCancelled: false, stderrSummary: "vanished")
+                == .completedWithWarning(L10n.syncCompletedVanishedFiles)
+        )
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 24, isCancelled: true, stderrSummary: "vanished")
+                == .completedWithWarning(L10n.syncCompletedVanishedFiles)
+        )
+
+        // Exit 23 (partial transfer) emits .failed(.partialTransfer) when not cancelled, or .stopped when cancelled.
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 23, isCancelled: false, stderrSummary: "permission denied")
+                == .failed(.partialTransfer(stderr: "permission denied"))
+        )
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 23, isCancelled: true, stderrSummary: "permission denied")
+                == .stopped
+        )
+
+        // Localized messages for partialTransfer and processFailed(23, empty stderr)
+        #expect(
+            SyncExecutionError.partialTransfer(stderr: "  ").localizedMessage == L10n.errorSyncPartialTransfer
+        )
+        #expect(
+            SyncExecutionError.partialTransfer(stderr: "rsync: read error\n").localizedMessage
+                == "\(L10n.errorSyncPartialTransfer)\nrsync: read error"
+        )
+        #expect(
+            SyncExecutionError.processFailed(exitCode: 23, stderr: "  ").localizedMessage
+                == L10n.errorSyncPartialTransfer
+        )
+        #expect(
+            SyncExecutionError.processFailed(exitCode: 23, stderr: "permission denied").localizedMessage
+                == "permission denied"
+        )
     }
 }

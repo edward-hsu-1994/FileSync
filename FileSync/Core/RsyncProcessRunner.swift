@@ -13,6 +13,7 @@ nonisolated enum SyncExecutionError: Error, Sendable, Equatable {
     case sourceInvalid(String)
     case destinationInvalid(String)
     case rsyncHelperNotFound(String)
+    case partialTransfer(stderr: String)
     case processFailed(exitCode: Int32, stderr: String)
     case launchFailed(String)
 
@@ -25,9 +26,15 @@ nonisolated enum SyncExecutionError: Error, Sendable, Equatable {
             return L10n.errorDestinationInvalid(path)
         case .rsyncHelperNotFound(let path):
             return L10n.errorRsyncNotFound(path)
+        case .partialTransfer(let stderr):
+            let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? L10n.errorSyncPartialTransfer : "\(L10n.errorSyncPartialTransfer)\n\(trimmed)"
         case .processFailed(let exitCode, let stderr):
             let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? L10n.errorSyncExitCode(exitCode) : trimmed
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+            return exitCode == 23 ? L10n.errorSyncPartialTransfer : L10n.errorSyncExitCode(exitCode)
         case .launchFailed(let reason):
             return L10n.errorLaunchRsync(reason)
         }
@@ -41,6 +48,7 @@ nonisolated enum SyncExecutionEvent: Sendable, Equatable {
     case sourceBookmarkRefreshed(bookmark: Data, path: String?)
     case targetBookmarkRefreshed(bookmark: Data, path: String?)
     case completed
+    case completedWithWarning(String)
     case stopped
     case failed(SyncExecutionError)
 }
@@ -443,8 +451,12 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
     ) -> SyncExecutionEvent {
         if exitStatus == 0 {
             return .completed
+        } else if exitStatus == 24 {
+            return .completedWithWarning(L10n.syncCompletedVanishedFiles)
         } else if isCancelled {
             return .stopped
+        } else if exitStatus == 23 {
+            return .failed(.partialTransfer(stderr: stderrSummary()))
         } else {
             return .failed(.processFailed(exitCode: exitStatus, stderr: stderrSummary()))
         }

@@ -527,4 +527,29 @@ struct SyncCoordinatorTests {
         #expect(runs.count == 2)
         #expect(runs.map(\.status) == [.success, .success])
     }
+
+    @Test
+    func completedWithWarningPersistsSuccessUpdatesLastSyncedTimeAndPreservesMessage() async throws {
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = try makeTask(in: container)
+        let warning = L10n.syncCompletedVanishedFiles
+        let runner = MockSyncProcessRunner(behavior: .emitAndFinish([
+            .progress(0.5),
+            .completedWithWarning(warning)
+        ]))
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(coordinator.activeStatus(for: task.id) == nil)
+        #expect(task.lastRunStatus == .success)
+        #expect(task.lastRunMessage == warning)
+        #expect(task.lastSyncedTime != nil)
+        let runs = task.decodedRuns()
+        #expect(runs.count == 1)
+        #expect(runs.first?.status == .success)
+        #expect(runs.first?.message == warning)
+        #expect(runs.first?.progress == 1.0)
+    }
 }

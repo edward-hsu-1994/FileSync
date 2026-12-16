@@ -102,6 +102,7 @@ nonisolated struct L10n: Sendable {
     static var statusMessageAllSynced: String { localized("status_message_all_synced") }
     static var preparingSync: String { localized("preparing_sync") }
     static var syncCompleted: String { localized("sync_completed") }
+    static var syncCompletedVanishedFiles: String { localized("sync_completed_vanished_files") }
     static var stopSync: String { localized("stop_sync") }
     static var syncNow: String { localized("sync_now") }
 
@@ -125,6 +126,8 @@ nonisolated struct L10n: Sendable {
     static func errorSyncExitCode(_ code: Int32) -> String {
         String(format: localized("error_sync_exit_code"), code)
     }
+
+    static var errorSyncPartialTransfer: String { localized("error_sync_partial_transfer") }
 
     static func errorLaunchRsync(_ reason: String) -> String {
         String(format: localized("error_launch_rsync"), reason)

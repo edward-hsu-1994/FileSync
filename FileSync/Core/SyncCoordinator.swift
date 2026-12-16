@@ -264,6 +264,17 @@ final class SyncCoordinator {
             )
             return true
 
+        case .completedWithWarning(let warningMessage):
+            activeStatuses.removeValue(forKey: taskId)
+            persistTerminalRun(
+                taskId: taskId,
+                status: .success,
+                startTime: startTime,
+                message: warningMessage,
+                progress: 1.0
+            )
+            return true
+
         case .stopped:
             activeStatuses.removeValue(forKey: taskId)
             persistTerminalRun(

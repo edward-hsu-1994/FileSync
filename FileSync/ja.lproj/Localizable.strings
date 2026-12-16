@@ -58,6 +58,7 @@
 "status_message_all_synced" = "すべてのフォルダが同期されています";
 "preparing_sync" = "準備中...";
 "sync_completed" = "同期が完了しました";
+"sync_completed_vanished_files" = "同期完了（転送中に一部のソースファイルが消失しました）";
 "stop_sync" = "同期を停止";
 "sync_now" = "今すぐ同期";
 
@@ -66,6 +67,7 @@
 "error_destination_invalid" = "同期先フォルダが存在しないか無効です: %@";
 "error_rsync_not_found" = "同梱されている rsync ヘルパーが見つかりません（検索パス: %@）。";
 "error_sync_exit_code" = "同期に失敗しました（終了コード %d）。";
+"error_sync_partial_transfer" = "部分的な同期エラー：アクセス権などのエラーにより一部のファイルを転送できませんでした。";
 "error_launch_rsync" = "rsync の起動に失敗しました: %@";
 "error_database_init_title" = "同期データベースを開けません";
 "error_database_init_message" = "FileSync は永続ストアを初期化できませんでした（%@）。アプリを終了するか、一時的なメモリモードで続行できます（終了後に変更は保存されません）。";
