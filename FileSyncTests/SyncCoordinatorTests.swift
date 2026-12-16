@@ -92,18 +92,36 @@ private nonisolated final class MockSyncProcessRunner: SyncProcessRunning, Senda
 private nonisolated final class RecordingRsyncProcessRunner: SyncProcessRunning, Sendable {
     private let underlying = RsyncProcessRunner()
     private let recordedRequests = Mutex<[SyncExecutionRequest]>([])
+    private let onRunReturned: Mutex<(@Sendable () -> Void)?>
+
+    init(onRunReturned: (@Sendable () -> Void)? = nil) {
+        self.onRunReturned = Mutex(onRunReturned)
+    }
 
     var startedRequests: [SyncExecutionRequest] {
         recordedRequests.withLock { $0 }
     }
 
+    var cancelledRunTokenCount: Int {
+        underlying.cancelledRunTokenCount
+    }
+
+    func setOnRunReturned(_ handler: (@Sendable () -> Void)?) {
+        onRunReturned.withLock { $0 = handler }
+    }
+
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
         recordedRequests.withLock { $0.append(request) }
         await underlying.run(request: request, onEvent: onEvent)
+        onRunReturned.withLock { $0 }?()
     }
 
     func cancel(runToken: UUID) {
         underlying.cancel(runToken: runToken)
+    }
+
+    func clearCancellation(runToken: UUID) {
+        underlying.clearCancellation(runToken: runToken)
     }
 }
 
@@ -551,5 +569,106 @@ struct SyncCoordinatorTests {
         #expect(runs.first?.status == .success)
         #expect(runs.first?.message == warning)
         #expect(runs.first?.progress == 1.0)
+    }
+
+    @Test
+    func realRunnerSameTurnCancelAndPostReturnCancelRaceClearCancelledRunTokens() async throws {
+        let fixtures = try makeRealRunnerDirectoryFixtures()
+        defer { try? FileManager.default.removeItem(at: fixtures.baseURL) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Token Cleanup Race Task",
+            sourcePath: fixtures.srcURL.path,
+            sourceBookmark: nil,
+            destinationPath: fixtures.dstURL.path,
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .manual,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        let runner = RecordingRsyncProcessRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        // 1. Same-turn startSync + cancelSync never enters runner.run(), yet must leave 0 lingering tokens.
+        coordinator.startSync(taskId: task.id)
+        coordinator.cancelSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        #expect(runner.startedRequests.isEmpty)
+        #expect(task.lastRunStatus == .stopped)
+        #expect(runner.cancelledRunTokenCount == 0)
+
+        // 2. Race cancelSync immediately after underlying.run() returns (after its defer ran).
+        let taskId = task.id
+        runner.setOnRunReturned {
+            Task { @MainActor in
+                coordinator.cancelSync(taskId: taskId)
+            }
+        }
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        try? await Task.sleep(for: .milliseconds(30))
+
+        #expect(runner.startedRequests.count == 1)
+        #expect(task.lastRunStatus == .success)
+        #expect(runner.cancelledRunTokenCount == 0)
+    }
+
+    @Test
+    func onRunFinishedDeliversWasCancellingFlagAcrossNormalAndCancelledRuns() async throws {
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = try makeTask(in: container)
+        let runner = MockSyncProcessRunner(behavior: .waitUntilFinished)
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        struct FinishedEvent: Equatable {
+            let taskId: UUID
+            let status: SyncRunStatus
+            let wasCancelling: Bool
+        }
+
+        var finishedEvents: [FinishedEvent] = []
+        coordinator.onRunFinished = { taskId, status, wasCancelling in
+            finishedEvents.append(FinishedEvent(taskId: taskId, status: status, wasCancelling: wasCancelling))
+        }
+
+        // 1. Normal completion delivers wasCancelling == false
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { runner.startedRequests.count == 1 }
+        runner.finishRun(taskId: task.id, with: [.completed])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(finishedEvents == [FinishedEvent(taskId: task.id, status: .success, wasCancelling: false)])
+
+        // 2. Cancelled run where runner finishes with .completed delivers (.success, wasCancelling == true)
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { runner.startedRequests.count == 2 }
+        coordinator.cancelSync(taskId: task.id)
+        runner.finishRun(taskId: task.id, with: [.completed])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(finishedEvents == [
+            FinishedEvent(taskId: task.id, status: .success, wasCancelling: false),
+            FinishedEvent(taskId: task.id, status: .success, wasCancelling: true)
+        ])
+
+        // 3. Cancelled run where runner finishes with .stopped delivers (.stopped, wasCancelling == true)
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { runner.startedRequests.count == 3 }
+        coordinator.cancelSync(taskId: task.id)
+        runner.finishRun(taskId: task.id, with: [.stopped])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(finishedEvents == [
+            FinishedEvent(taskId: task.id, status: .success, wasCancelling: false),
+            FinishedEvent(taskId: task.id, status: .success, wasCancelling: true),
+            FinishedEvent(taskId: task.id, status: .stopped, wasCancelling: true)
+        ])
     }
 }

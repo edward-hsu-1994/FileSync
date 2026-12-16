@@ -83,6 +83,11 @@ nonisolated struct SyncExecutionRequest: Sendable {
 nonisolated protocol SyncProcessRunning: Sendable {
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async
     func cancel(runToken: UUID)
+    func clearCancellation(runToken: UUID)
+}
+
+nonisolated extension SyncProcessRunning {
+    func clearCancellation(runToken: UUID) {}
 }
 
 /// Thread-safe accumulator for `Pipe` stdout/stderr chunks backed by `Synchronization.Mutex`.
@@ -201,8 +206,19 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
     }
 
     private let state = Mutex(RunnerState())
+    private let eofDrainTimeout: Duration
 
-    init() {}
+    internal init(eofDrainTimeout: Duration = .seconds(2)) {
+        self.eofDrainTimeout = eofDrainTimeout
+    }
+
+    internal var cancelledRunTokenCount: Int {
+        state.withLock { $0.cancelledRunTokens.count }
+    }
+
+    internal var configuredEofDrainTimeout: Duration {
+        eofDrainTimeout
+    }
 
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
         // If cancellation arrived before run() started, stop immediately without launching.
@@ -305,34 +321,40 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
 
         let outputHandle = outputPipe.fileHandleForReading
         let errorHandle = errorPipe.fileHandleForReading
+        let stdoutReader = PipeReadState(handle: outputHandle)
+        let stderrReader = PipeReadState(handle: errorHandle)
         let collector = PipeOutputCollector()
         let stdoutEOF = PipeEOFSignal()
         let stderrEOF = PipeEOFSignal()
 
-        outputHandle.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                stdoutEOF.markEOF()
+        outputHandle.readabilityHandler = { _ in
+            switch stdoutReader.readNextChunk() {
+            case .alreadyClosed:
                 return
+            case .eof:
+                stdoutEOF.markEOF()
+            case .data(let data):
+                let parsedLines = collector.appendStdout(data)
+                Self.emitParsedLines(parsedLines, onEvent: onEvent)
             }
-            let parsedLines = collector.appendStdout(data)
-            Self.emitParsedLines(parsedLines, onEvent: onEvent)
         }
 
-        errorHandle.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                stderrEOF.markEOF()
+        errorHandle.readabilityHandler = { _ in
+            switch stderrReader.readNextChunk() {
+            case .alreadyClosed:
                 return
+            case .eof:
+                stderrEOF.markEOF()
+            case .data(let data):
+                collector.appendStderr(data)
             }
-            collector.appendStderr(data)
         }
 
         defer {
-            outputHandle.readabilityHandler = nil
-            errorHandle.readabilityHandler = nil
+            stdoutReader.forceClose()
+            stderrReader.forceClose()
+            stdoutEOF.markEOF()
+            stderrEOF.markEOF()
             state.withLock { state in
                 _ = state.activeProcesses.removeValue(forKey: request.runToken)
                 _ = state.cancelledRunTokens.remove(request.runToken)
@@ -402,9 +424,15 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
                 }
             }
 
-            // Await pipe EOF via readabilityHandler before flushing trailing buffered lines.
-            await stdoutEOF.wait()
-            await stderrEOF.wait()
+            // Await both pipe EOFs concurrently under a single bounded timeout so lingering
+            // descendant processes holding inherited fds cannot stall completion indefinitely.
+            await Self.awaitPipeEOFs(
+                stdoutReader: stdoutReader,
+                stderrReader: stderrReader,
+                stdoutEOF: stdoutEOF,
+                stderrEOF: stderrEOF,
+                timeout: eofDrainTimeout
+            )
 
             if let trailingLine = collector.flushRemainingStdout() {
                 Self.emitParsedLines([trailingLine], onEvent: onEvent)
@@ -421,8 +449,10 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         } catch {
             try? outputPipe.fileHandleForWriting.close()
             try? errorPipe.fileHandleForWriting.close()
-            outputHandle.readabilityHandler = nil
-            errorHandle.readabilityHandler = nil
+            stdoutReader.forceClose()
+            stderrReader.forceClose()
+            stdoutEOF.markEOF()
+            stderrEOF.markEOF()
             process.terminationHandler = nil
 
             if consumeCancelled(runToken: request.runToken) {
@@ -442,6 +472,34 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         if let activeProcess, activeProcess.isRunning {
             activeProcess.terminate()
         }
+    }
+
+    func clearCancellation(runToken: UUID) {
+        state.withLock { state in
+            _ = state.cancelledRunTokens.remove(runToken)
+        }
+    }
+
+    internal static func awaitPipeEOFs(
+        stdoutReader: PipeReadState,
+        stderrReader: PipeReadState,
+        stdoutEOF: PipeEOFSignal,
+        stderrEOF: PipeEOFSignal,
+        timeout: Duration
+    ) async {
+        let drainTimeoutTask = Task {
+            try? await Task.sleep(for: timeout, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            stdoutReader.forceClose()
+            stderrReader.forceClose()
+            stdoutEOF.markEOF()
+            stderrEOF.markEOF()
+        }
+        defer { drainTimeoutTask.cancel() }
+
+        async let outEOF: Void = stdoutEOF.wait()
+        async let errEOF: Void = stderrEOF.wait()
+        _ = await (outEOF, errEOF)
     }
 
     internal static func terminalEvent(
@@ -483,13 +541,63 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
     }
 }
 
-private nonisolated final class PipeEOFSignal: Sendable {
+internal nonisolated final class PipeReadState: Sendable {
+    enum ReadResult {
+        case alreadyClosed
+        case eof
+        case data(Data)
+    }
+
+    private struct State {
+        let handle: FileHandle
+        var isClosed = false
+    }
+
+    private let state: Mutex<State>
+
+    internal var isClosed: Bool {
+        state.withLock { $0.isClosed }
+    }
+
+    init(handle: FileHandle) {
+        self.state = Mutex(State(handle: handle))
+    }
+
+    func readNextChunk() -> ReadResult {
+        state.withLock { state in
+            guard !state.isClosed else { return .alreadyClosed }
+            let data = state.handle.availableData
+            if data.isEmpty {
+                state.isClosed = true
+                state.handle.readabilityHandler = nil
+                try? state.handle.close()
+                return .eof
+            }
+            return .data(data)
+        }
+    }
+
+    func forceClose() {
+        state.withLock { state in
+            guard !state.isClosed else { return }
+            state.isClosed = true
+            state.handle.readabilityHandler = nil
+            try? state.handle.close()
+        }
+    }
+}
+
+internal nonisolated final class PipeEOFSignal: Sendable {
     private struct State {
         var continuation: CheckedContinuation<Void, Never>?
         var isEOF = false
     }
 
     private let state = Mutex(State())
+
+    internal var isEOF: Bool {
+        state.withLock { $0.isEOF }
+    }
 
     func markEOF() {
         let continuation = state.withLock { state -> CheckedContinuation<Void, Never>? in

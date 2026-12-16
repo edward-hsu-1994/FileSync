@@ -458,4 +458,235 @@ struct RsyncProcessRunnerTests {
                 == "permission denied"
         )
     }
+
+    @Test
+    func awaitPipeEOFsTimesOutWhenWriteEndsStayOpenAndDrainsPreTimeoutOutput() async throws {
+        #expect(RsyncProcessRunner().configuredEofDrainTimeout == .seconds(2))
+        #expect(RsyncProcessRunner(eofDrainTimeout: .milliseconds(200)).configuredEofDrainTimeout == .milliseconds(200))
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        defer {
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForWriting.close()
+        }
+
+        let outputHandle = stdoutPipe.fileHandleForReading
+        let errorHandle = stderrPipe.fileHandleForReading
+        let stdoutReader = PipeReadState(handle: outputHandle)
+        let stderrReader = PipeReadState(handle: errorHandle)
+        let collector = PipeOutputCollector()
+        let stdoutEOF = PipeEOFSignal()
+        let stderrEOF = PipeEOFSignal()
+
+        defer {
+            stdoutReader.forceClose()
+            stderrReader.forceClose()
+            stdoutEOF.markEOF()
+            stderrEOF.markEOF()
+        }
+
+        let drainedMessages = Mutex<[String]>([])
+        let startedState = Mutex<(ready: Bool, continuation: CheckedContinuation<Void, Never>?)>((false, nil))
+
+        outputHandle.readabilityHandler = { _ in
+            switch stdoutReader.readNextChunk() {
+            case .alreadyClosed:
+                return
+            case .eof:
+                stdoutEOF.markEOF()
+            case .data(let data):
+                let parsedLines = collector.appendStdout(data)
+                let messages = parsedLines.compactMap(\.fileMessage)
+                if !messages.isEmpty {
+                    drainedMessages.withLock { $0.append(contentsOf: messages) }
+                    if messages.contains("started") {
+                        let cont = startedState.withLock { state -> CheckedContinuation<Void, Never>? in
+                            guard !state.ready else { return nil }
+                            state.ready = true
+                            let existing = state.continuation
+                            state.continuation = nil
+                            return existing
+                        }
+                        cont?.resume()
+                    }
+                }
+            }
+        }
+
+        errorHandle.readabilityHandler = { _ in
+            switch stderrReader.readNextChunk() {
+            case .alreadyClosed:
+                return
+            case .eof:
+                stderrEOF.markEOF()
+            case .data(let data):
+                collector.appendStderr(data)
+            }
+        }
+
+        // Write pre-timeout stdout data while keeping BOTH write ends open to simulate a lingering descendant.
+        try stdoutPipe.fileHandleForWriting.write(contentsOf: Data("started\n".utf8))
+
+        await withCheckedContinuation { continuation in
+            let alreadyReady = startedState.withLock { state -> Bool in
+                if state.ready { return true }
+                state.continuation = continuation
+                return false
+            }
+            if alreadyReady {
+                continuation.resume()
+            }
+        }
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        await RsyncProcessRunner.awaitPipeEOFs(
+            stdoutReader: stdoutReader,
+            stderrReader: stderrReader,
+            stdoutEOF: stdoutEOF,
+            stderrEOF: stderrEOF,
+            timeout: .milliseconds(200)
+        )
+        let elapsed = clock.now - start
+
+        #expect(elapsed >= .milliseconds(200))
+        #expect(elapsed < .seconds(2))
+        #expect(stdoutReader.isClosed == true)
+        #expect(stderrReader.isClosed == true)
+        #expect(stdoutEOF.isEOF == true)
+        #expect(stderrEOF.isEOF == true)
+        #expect(drainedMessages.withLock { $0 }.contains("started"))
+    }
+
+    @Test
+    func awaitPipeEOFsReturnsImmediatelyWhenWriteEndsClosePromptly() async throws {
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+
+        let outputHandle = stdoutPipe.fileHandleForReading
+        let errorHandle = stderrPipe.fileHandleForReading
+        let stdoutReader = PipeReadState(handle: outputHandle)
+        let stderrReader = PipeReadState(handle: errorHandle)
+        let collector = PipeOutputCollector()
+        let stdoutEOF = PipeEOFSignal()
+        let stderrEOF = PipeEOFSignal()
+
+        defer {
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForWriting.close()
+            stdoutReader.forceClose()
+            stderrReader.forceClose()
+            stdoutEOF.markEOF()
+            stderrEOF.markEOF()
+        }
+
+        let drainedMessages = Mutex<[String]>([])
+
+        outputHandle.readabilityHandler = { _ in
+            switch stdoutReader.readNextChunk() {
+            case .alreadyClosed:
+                return
+            case .eof:
+                stdoutEOF.markEOF()
+            case .data(let data):
+                let parsedLines = collector.appendStdout(data)
+                let messages = parsedLines.compactMap(\.fileMessage)
+                if !messages.isEmpty {
+                    drainedMessages.withLock { $0.append(contentsOf: messages) }
+                }
+            }
+        }
+
+        errorHandle.readabilityHandler = { _ in
+            switch stderrReader.readNextChunk() {
+            case .alreadyClosed:
+                return
+            case .eof:
+                stderrEOF.markEOF()
+            case .data(let data):
+                collector.appendStderr(data)
+            }
+        }
+
+        try stdoutPipe.fileHandleForWriting.write(contentsOf: Data("done\n".utf8))
+        try stdoutPipe.fileHandleForWriting.close()
+        try stderrPipe.fileHandleForWriting.close()
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        await RsyncProcessRunner.awaitPipeEOFs(
+            stdoutReader: stdoutReader,
+            stderrReader: stderrReader,
+            stdoutEOF: stdoutEOF,
+            stderrEOF: stderrEOF,
+            timeout: .seconds(5)
+        )
+        let elapsed = clock.now - start
+
+        #expect(elapsed < .seconds(1))
+        #expect(stdoutReader.isClosed == true)
+        #expect(stderrReader.isClosed == true)
+        #expect(stdoutEOF.isEOF == true)
+        #expect(stderrEOF.isEOF == true)
+        #expect(drainedMessages.withLock { $0 }.contains("done"))
+    }
+
+    @Test
+    func clearCancellationAndPreLaunchCancelRunLeaveNoLingeringTokens() async throws {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseURL) }
+
+        try "hello".write(to: srcURL.appendingPathComponent("sample.txt"), atomically: true, encoding: .utf8)
+
+        let runner = RsyncProcessRunner()
+        #expect(runner.cancelledRunTokenCount == 0)
+
+        let clearedToken = UUID()
+        runner.cancel(runToken: clearedToken)
+        #expect(runner.cancelledRunTokenCount == 1)
+
+        runner.clearCancellation(runToken: clearedToken)
+        #expect(runner.cancelledRunTokenCount == 0)
+
+        let clearedRunEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                runToken: clearedToken,
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            clearedRunEvents.withLock { $0.append(event) }
+        }
+        #expect(clearedRunEvents.withLock { $0 }.last == .completed)
+        #expect(runner.cancelledRunTokenCount == 0)
+        #expect(FileManager.default.fileExists(atPath: dstURL.appendingPathComponent("sample.txt").path))
+
+        let preCancelledToken = UUID()
+        runner.cancel(runToken: preCancelledToken)
+        #expect(runner.cancelledRunTokenCount == 1)
+
+        let cancelledRunEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                runToken: preCancelledToken,
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            cancelledRunEvents.withLock { $0.append(event) }
+        }
+        #expect(cancelledRunEvents.withLock { $0 } == [.stopped])
+        #expect(runner.cancelledRunTokenCount == 0)
+    }
 }

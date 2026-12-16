@@ -26,7 +26,7 @@ final class SyncCoordinator {
     private let runner: any SyncProcessRunning
 
     private(set) var activeStatuses: [UUID: ActiveSyncStatus] = [:]
-    var onRunFinished: (@MainActor (UUID, SyncRunStatus) -> Void)?
+    var onRunFinished: (@MainActor (UUID, SyncRunStatus, Bool) -> Void)?
 
     var isAnySyncing: Bool {
         !activeStatuses.isEmpty
@@ -128,8 +128,10 @@ final class SyncCoordinator {
             var isFinalized = false
             defer {
                 if !isFinalized, let self {
-                    if self.activeStatuses[taskId]?.runToken == runToken {
-                        let fallbackProgress = self.activeStatuses[taskId]?.progress ?? 0.0
+                    if let currentStatus = self.activeStatuses[taskId],
+                       currentStatus.runToken == runToken {
+                        let wasCancelling = currentStatus.isCancelling
+                        let fallbackProgress = currentStatus.progress
                         self.activeStatuses.removeValue(forKey: taskId)
                         self.persistTerminalRun(
                             taskId: taskId,
@@ -138,9 +140,10 @@ final class SyncCoordinator {
                             message: L10n.statusStopped,
                             progress: fallbackProgress
                         )
-                        self.onRunFinished?(taskId, .stopped)
+                        self.onRunFinished?(taskId, .stopped, wasCancelling)
                     }
                 }
+                runner.clearCancellation(runToken: runToken)
             }
 
             if let currentStatus = self?.activeStatuses[taskId],
@@ -170,6 +173,7 @@ final class SyncCoordinator {
             }
 
             await runnerTask.value
+            runner.clearCancellation(runToken: runToken)
         }
     }
 
@@ -264,7 +268,7 @@ final class SyncCoordinator {
                 message: L10n.syncCompleted,
                 progress: 1.0
             )
-            onRunFinished?(taskId, .success)
+            onRunFinished?(taskId, .success, currentStatus.isCancelling)
             return true
 
         case .completedWithWarning(let warningMessage):
@@ -276,7 +280,7 @@ final class SyncCoordinator {
                 message: warningMessage,
                 progress: 1.0
             )
-            onRunFinished?(taskId, .success)
+            onRunFinished?(taskId, .success, currentStatus.isCancelling)
             return true
 
         case .stopped:
@@ -288,7 +292,7 @@ final class SyncCoordinator {
                 message: L10n.statusStopped,
                 progress: currentStatus.progress
             )
-            onRunFinished?(taskId, .stopped)
+            onRunFinished?(taskId, .stopped, currentStatus.isCancelling)
             return true
 
         case .failed(let error):
@@ -313,7 +317,7 @@ final class SyncCoordinator {
                     progress: 0.0
                 )
             }
-            onRunFinished?(taskId, terminalStatus)
+            onRunFinished?(taskId, terminalStatus, currentStatus.isCancelling)
             return true
         }
     }

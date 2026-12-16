@@ -3,6 +3,7 @@
 //  FileSyncTests
 //
 
+import Dispatch
 import Foundation
 import SwiftData
 import Synchronization
@@ -714,5 +715,388 @@ struct BackgroundSyncManagerTests {
         try? await Task.sleep(for: .milliseconds(200))
         #expect(runner.startedTaskIds.count == 2)
         #expect(task.lastRunStatus == .stopped)
+    }
+
+    @Test
+    func mountTriggerSurvivesUnmountedRefreshDuringSettleDelayWithMatchingAndNilURL() async throws {
+        let baseDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let localSource = baseDir.appendingPathComponent("LocalSource")
+        let deviceMount = baseDir.appendingPathComponent("USBDrive")
+        let otherMount = baseDir.appendingPathComponent("OtherDrive")
+        let deviceDest = deviceMount.appendingPathComponent("Backup")
+        try FileManager.default.createDirectory(at: localSource, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: deviceDest, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: otherMount, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        for mountedURL in [Optional(deviceMount), nil] {
+            let accessibility = MutableAccessibilityBox()
+            accessibility.setInaccessible([deviceMount.path, deviceDest.path])
+
+            let container = try AppDelegate.makeModelContainer(inMemory: true)
+            let runner = RecordingSyncRunner()
+            let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+            let monitor = VolumeMonitor(startObserving: false)
+            let manager = BackgroundSyncManager(settleDelay: .milliseconds(80)) { path, _ in
+                accessibility.isAccessible(path)
+            }
+            defer {
+                manager.stop()
+                monitor.stop()
+            }
+
+            let task = SyncTaskDataModel(
+                id: UUID(),
+                name: "Device Settle Race Task",
+                sourcePath: localSource.path,
+                sourceBookmark: nil,
+                destinationPath: deviceDest.path,
+                destinationBookmark: nil,
+                isEnabled: true,
+                triggerType: .device,
+                triggerDevicePath: deviceMount.path,
+                triggerInterval: nil,
+                isIncremental: true
+            )
+            container.mainContext.insert(task)
+            try container.mainContext.save()
+
+            manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+            #expect(manager.activeWatcherPath(for: task.id) == nil)
+
+            // Device becomes accessible and mount event begins settling.
+            accessibility.setInaccessible([])
+            monitor.simulateVolumeEvent(.mounted(mountedURL))
+
+            // During settleDelay, an unrelated unmount calls refreshTasks() synchronously,
+            // setting up the watcher and bumping reconcileGeneration.
+            try? await Task.sleep(for: .milliseconds(20))
+            monitor.simulateVolumeEvent(.unmounted(otherMount))
+            #expect(manager.activeWatcherPath(for: task.id) == localSource.path)
+            #expect(runner.startedTaskIds.isEmpty)
+
+            // Once settleDelay finishes, the mount trigger still fires despite the interleaved watcher setup.
+            await waitUntil { runner.startedTaskIds == [task.id] }
+            #expect(runner.startedTaskIds == [task.id])
+        }
+    }
+
+    @Test
+    func mountTriggerSurvivesConcurrentUnmountedAndDidSaveReconcilesWhileInFlight() async throws {
+        let baseDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let localSource = baseDir.appendingPathComponent("LocalSource")
+        let deviceMount = baseDir.appendingPathComponent("USBDrive")
+        let otherMount = baseDir.appendingPathComponent("OtherDrive")
+        let deviceDest = deviceMount.appendingPathComponent("Backup")
+        try FileManager.default.createDirectory(at: localSource, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: deviceDest, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: otherMount, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        // Case 1: .unmounted (refreshTasks) bumps reconcileGeneration while mountTask's detached reconcile is in-flight.
+        do {
+            let accessibility = MutableAccessibilityBox()
+            accessibility.setInaccessible([deviceMount.path, deviceDest.path])
+            let gate = DispatchSemaphore(value: 0)
+            let resolverCalls = Mutex(0)
+            let enteredState = Mutex<(entered: Bool, continuation: CheckedContinuation<Void, Never>?)>((false, nil))
+
+            let container = try AppDelegate.makeModelContainer(inMemory: true)
+            let runner = RecordingSyncRunner()
+            let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+            let monitor = VolumeMonitor(startObserving: false)
+            let manager = BackgroundSyncManager(
+                settleDelay: .zero,
+                accessibilityChecker: { path, _ in accessibility.isAccessible(path) },
+                bookmarkResolver: { path, _ in
+                    let callNumber = resolverCalls.withLock { count -> Int in
+                        count += 1
+                        return count
+                    }
+                    if callNumber == 1 {
+                        let cont = enteredState.withLock { state -> CheckedContinuation<Void, Never>? in
+                            state.entered = true
+                            let c = state.continuation
+                            state.continuation = nil
+                            return c
+                        }
+                        cont?.resume()
+                        _ = gate.wait(timeout: .now() + .seconds(2))
+                    }
+                    return SecurityScopedBookmarkResolver.ResolvedAccess(
+                        url: URL(fileURLWithPath: path),
+                        isSecurityScoped: false,
+                        refreshedBookmark: nil,
+                        didResolveFromBookmark: false
+                    )
+                }
+            )
+            defer {
+                gate.signal()
+                manager.stop()
+                monitor.stop()
+            }
+
+            let task = SyncTaskDataModel(
+                id: UUID(),
+                name: "In-Flight Mount vs Unmount",
+                sourcePath: localSource.path,
+                sourceBookmark: nil,
+                destinationPath: deviceDest.path,
+                destinationBookmark: nil,
+                isEnabled: true,
+                triggerType: .device,
+                triggerDevicePath: deviceMount.path,
+                triggerInterval: nil,
+                isIncremental: true
+            )
+            container.mainContext.insert(task)
+            try container.mainContext.save()
+
+            manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+            accessibility.setInaccessible([])
+            monitor.simulateVolumeEvent(.mounted(deviceMount))
+
+            await withCheckedContinuation { continuation in
+                let already = enteredState.withLock { state -> Bool in
+                    if state.entered { return true }
+                    state.continuation = continuation
+                    return false
+                }
+                if already { continuation.resume() }
+            }
+
+            // Interrupt with .unmounted -> refreshTasks() bumps reconcileGeneration and consumes pending mount trigger.
+            monitor.simulateVolumeEvent(.unmounted(otherMount))
+            gate.signal()
+
+            await waitUntil { runner.startedTaskIds == [task.id] }
+            try? await Task.sleep(for: .milliseconds(50))
+            #expect(runner.startedTaskIds == [task.id])
+        }
+
+        // Case 2: ModelContext.didSave (reconcileFromStoreOffMainThread) bumps reconcileGeneration while mountTask is in-flight.
+        do {
+            let accessibility = MutableAccessibilityBox()
+            accessibility.setInaccessible([deviceMount.path, deviceDest.path])
+            let gate = DispatchSemaphore(value: 0)
+            let resolverCalls = Mutex(0)
+            let firstEntered = Mutex<(ready: Bool, cont: CheckedContinuation<Void, Never>?)>((false, nil))
+            let secondEntered = Mutex<(ready: Bool, cont: CheckedContinuation<Void, Never>?)>((false, nil))
+
+            let container = try AppDelegate.makeModelContainer(inMemory: true)
+            let runner = RecordingSyncRunner()
+            let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+            let monitor = VolumeMonitor(startObserving: false)
+            let manager = BackgroundSyncManager(
+                settleDelay: .zero,
+                saveCoalesceDelay: .milliseconds(20),
+                accessibilityChecker: { path, _ in accessibility.isAccessible(path) },
+                bookmarkResolver: { path, _ in
+                    let callNumber = resolverCalls.withLock { count -> Int in
+                        count += 1
+                        return count
+                    }
+                    if callNumber == 1 {
+                        let cont = firstEntered.withLock { state -> CheckedContinuation<Void, Never>? in
+                            state.ready = true
+                            let c = state.cont
+                            state.cont = nil
+                            return c
+                        }
+                        cont?.resume()
+                        _ = gate.wait(timeout: .now() + .seconds(2))
+                    } else if callNumber == 2 {
+                        let cont = secondEntered.withLock { state -> CheckedContinuation<Void, Never>? in
+                            state.ready = true
+                            let c = state.cont
+                            state.cont = nil
+                            return c
+                        }
+                        cont?.resume()
+                    }
+                    return SecurityScopedBookmarkResolver.ResolvedAccess(
+                        url: URL(fileURLWithPath: path),
+                        isSecurityScoped: false,
+                        refreshedBookmark: nil,
+                        didResolveFromBookmark: false
+                    )
+                }
+            )
+            defer {
+                gate.signal()
+                manager.stop()
+                monitor.stop()
+            }
+
+            let deviceTask = SyncTaskDataModel(
+                id: UUID(),
+                name: "In-Flight Mount vs didSave",
+                sourcePath: localSource.path,
+                sourceBookmark: nil,
+                destinationPath: deviceDest.path,
+                destinationBookmark: nil,
+                isEnabled: true,
+                triggerType: .device,
+                triggerDevicePath: deviceMount.path,
+                triggerInterval: nil,
+                isIncremental: true
+            )
+            let intervalTask = SyncTaskDataModel(
+                id: UUID(),
+                name: "Unrelated Interval Task",
+                sourcePath: localSource.path,
+                sourceBookmark: nil,
+                destinationPath: otherMount.path,
+                destinationBookmark: nil,
+                isEnabled: true,
+                triggerType: .interval,
+                triggerDevicePath: nil,
+                triggerInterval: 10,
+                isIncremental: true
+            )
+            container.mainContext.insert(deviceTask)
+            container.mainContext.insert(intervalTask)
+            try container.mainContext.save()
+
+            manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+            accessibility.setInaccessible([])
+            monitor.simulateVolumeEvent(.mounted(nil))
+
+            await withCheckedContinuation { continuation in
+                let already = firstEntered.withLock { state -> Bool in
+                    if state.ready { return true }
+                    state.cont = continuation
+                    return false
+                }
+                if already { continuation.resume() }
+            }
+
+            // Trigger ModelContext.didSave so reconcileFromStoreOffMainThread() supersedes mountTask's generation.
+            intervalTask.triggerInterval = 20
+            try container.mainContext.save()
+
+            await withCheckedContinuation { continuation in
+                let already = secondEntered.withLock { state -> Bool in
+                    if state.ready { return true }
+                    state.cont = continuation
+                    return false
+                }
+                if already { continuation.resume() }
+            }
+
+            gate.signal()
+
+            await waitUntil { runner.startedTaskIds == [deviceTask.id] }
+            try? await Task.sleep(for: .milliseconds(50))
+            #expect(runner.startedTaskIds == [deviceTask.id])
+        }
+    }
+
+    @Test
+    func midSyncChangeFollowedByCancelAndCompletedDoesNotTriggerFollowUpResync() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = ControllableSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            realtimeThrottleInterval: .milliseconds(80)
+        ) { _, _ in true }
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Cancel Then Completed Task",
+            sourcePath: tempDir.path,
+            sourceBookmark: nil,
+            destinationPath: tempDir.path + "_dst",
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .realtime,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+        manager.simulateFileChange(for: task.id)
+        await waitUntil { runner.activeRunCount == 1 }
+
+        // Mid-sync change queues needsResync, user cancels, then runner still finishes with exit 0 (.completed).
+        manager.simulateFileChange(for: task.id)
+        coordinator.cancelSync(taskId: task.id)
+        runner.finishLatestRun(for: task.id, with: [.completed])
+
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        try? await Task.sleep(for: .milliseconds(150))
+
+        #expect(runner.startedTaskIds == [task.id])
+        #expect(task.lastRunStatus == .success)
+    }
+
+    @Test
+    func midSyncChangeFollowedByFailureDoesNotTriggerImmediateFollowUpResync() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = ControllableSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            realtimeThrottleInterval: .milliseconds(80)
+        ) { _, _ in true }
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Mid-Sync Failure Task",
+            sourcePath: tempDir.path,
+            sourceBookmark: nil,
+            destinationPath: tempDir.path + "_dst",
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .realtime,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+        manager.simulateFileChange(for: task.id)
+        await waitUntil { runner.activeRunCount == 1 }
+
+        manager.simulateFileChange(for: task.id)
+        runner.finishLatestRun(
+            for: task.id,
+            with: [.failed(.processFailed(exitCode: 1, stderr: "destination failed"))]
+        )
+
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        try? await Task.sleep(for: .milliseconds(150))
+
+        #expect(runner.startedTaskIds == [task.id])
+        #expect(task.lastRunStatus == .error)
     }
 }

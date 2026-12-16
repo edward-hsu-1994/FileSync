@@ -94,12 +94,18 @@ final class BackgroundSyncManager {
     private let bookmarkResolver: @Sendable (String, Data?) -> SecurityScopedBookmarkResolver.ResolvedAccess
     private let accessibilityChecker: @Sendable (String, Data?) -> Bool
 
+    private struct PendingMountTrigger {
+        let mountedURL: URL?
+        let previouslyWatchedIds: Set<UUID>
+    }
+
     private var modelContainer: ModelContainer?
     private weak var syncCoordinator: SyncCoordinator?
     private weak var volumeMonitor: VolumeMonitor?
     private var saveObserver: (any NSObjectProtocol)?
     private var saveCoalesceTask: Task<Void, Never>?
     private var mountTasks: [UUID: Task<Void, Never>] = [:]
+    private var pendingMountTriggers: [PendingMountTrigger] = []
     private var isStarted = false
     private var reconcileGeneration: UInt64 = 0
 
@@ -141,8 +147,8 @@ final class BackgroundSyncManager {
         self.volumeMonitor = volumeMonitor
         self.isStarted = true
 
-        syncCoordinator.onRunFinished = { [weak self] taskId, status in
-            self?.handleSyncFinished(taskId: taskId, status: status)
+        syncCoordinator.onRunFinished = { [weak self] taskId, status, wasCancelling in
+            self?.handleSyncFinished(taskId: taskId, status: status, wasCancelling: wasCancelling)
         }
 
         // Initial setup
@@ -177,6 +183,7 @@ final class BackgroundSyncManager {
             task.cancel()
         }
         mountTasks.removeAll()
+        pendingMountTriggers.removeAll()
 
         for (_, task) in trailingSyncTasks {
             task.cancel()
@@ -214,6 +221,7 @@ final class BackgroundSyncManager {
     internal func handleVolumeEvent(_ event: VolumeChangeEvent) {
         switch event {
         case .mounted(let mountedURL):
+            let previouslyWatchedIds = Set(fileWatchers.keys)
             let mountTaskId = UUID()
             let delay = settleDelay
             let task = Task { @MainActor [weak self] in
@@ -228,13 +236,19 @@ final class BackgroundSyncManager {
                     return
                 }
 
-                let previouslyWatchedIds = Set(self.fileWatchers.keys)
                 let mainContext = modelContainer.mainContext
                 let descriptor = FetchDescriptor<SyncTaskDataModel>()
                 guard let tasks = try? mainContext.fetch(descriptor) else { return }
 
                 let snapshots = tasks.map(TaskScheduleSnapshot.init)
                 let snapshotsById = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
+
+                self.pendingMountTriggers.append(
+                    PendingMountTrigger(
+                        mountedURL: mountedURL,
+                        previouslyWatchedIds: previouslyWatchedIds
+                    )
+                )
 
                 self.reconcileGeneration &+= 1
                 let generation = self.reconcileGeneration
@@ -262,27 +276,6 @@ final class BackgroundSyncManager {
                 }
 
                 self.applyDetachedReconcileResult(result, snapshotsById: snapshotsById)
-
-                let mountedPath = mountedURL?.standardizedFileURL.path
-                for snapshot in result.snapshots where snapshot.isEnabled && snapshot.triggerType == .device {
-                    guard result.readyDeviceTaskIds.contains(snapshot.id) else {
-                        continue
-                    }
-
-                    let matchesMountedVolume: Bool
-                    if let mountedPath, let devicePath = snapshot.triggerDevicePath {
-                        let normalizedDevicePath = URL(fileURLWithPath: devicePath).standardizedFileURL.path
-                        matchesMountedVolume = normalizedDevicePath == mountedPath
-                            || TaskValidation.isPath(normalizedDevicePath, insideVolume: mountedPath)
-                    } else {
-                        matchesMountedVolume = false
-                    }
-
-                    let becameNewlyAccessible = !previouslyWatchedIds.contains(snapshot.id)
-                    if matchesMountedVolume || becameNewlyAccessible {
-                        self.triggerSync(taskId: snapshot.id)
-                    }
-                }
             }
             mountTasks[mountTaskId] = task
 
@@ -345,33 +338,40 @@ final class BackgroundSyncManager {
         let descriptor = FetchDescriptor<SyncTaskDataModel>()
         guard let tasks = try? context.fetch(descriptor) else { return }
 
-        lastScheduleSnapshots = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, TaskScheduleSnapshot(task: $0)) })
+        let snapshots = tasks.map(TaskScheduleSnapshot.init)
+        lastScheduleSnapshots = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.id, $0) })
 
         var activeWatcherIds = Set<UUID>()
         var activeTimerIds = Set<UUID>()
+        var readyDeviceTaskIds = Set<UUID>()
 
-        for task in tasks {
-            guard task.isEnabled else { continue }
+        for (task, snapshot) in zip(tasks, snapshots) {
+            guard snapshot.isEnabled else { continue }
 
             // 1. Process Timers (Interval Trigger)
-            if task.triggerType == .interval, let interval = task.triggerInterval, interval > 0 {
-                activeTimerIds.insert(task.id)
-                setupTimer(for: task.id, intervalMinutes: interval)
+            if snapshot.triggerType == .interval, let interval = snapshot.triggerInterval, interval > 0 {
+                activeTimerIds.insert(snapshot.id)
+                setupTimer(for: snapshot.id, intervalMinutes: interval)
             }
 
             // 2. Process File System Watchers
-            let isRealtime = task.triggerType == .realtime
-            let isDeviceReady = task.triggerType == .device
+            let isRealtime = snapshot.triggerType == .realtime
+            let isDeviceReady = snapshot.triggerType == .device
                 && Self.isDeviceTaskReady(task, accessibilityChecker: accessibilityChecker)
 
+            if isDeviceReady {
+                readyDeviceTaskIds.insert(snapshot.id)
+            }
+
             if isRealtime || isDeviceReady {
-                activeWatcherIds.insert(task.id)
-                setupWatcher(for: TaskScheduleSnapshot(task: task))
+                activeWatcherIds.insert(snapshot.id)
+                setupWatcher(for: snapshot)
             }
         }
 
         cleanupObsoleteTimers(retaining: activeTimerIds)
         cleanupObsoleteWatchers(retaining: activeWatcherIds)
+        consumePendingMountTriggers(snapshots: snapshots, readyDeviceTaskIds: readyDeviceTaskIds)
     }
 
     // MARK: - Internal Test Seams
@@ -548,6 +548,43 @@ final class BackgroundSyncManager {
 
         cleanupObsoleteTimers(retaining: activeTimerIds)
         cleanupObsoleteWatchers(retaining: activeWatcherIds)
+        consumePendingMountTriggers(snapshots: result.snapshots, readyDeviceTaskIds: result.readyDeviceTaskIds)
+    }
+
+    private func consumePendingMountTriggers(
+        snapshots: [TaskScheduleSnapshot],
+        readyDeviceTaskIds: Set<UUID>
+    ) {
+        guard isStarted, !pendingMountTriggers.isEmpty else { return }
+
+        let triggers = pendingMountTriggers
+        pendingMountTriggers.removeAll()
+
+        var triggeredTaskIds = Set<UUID>()
+        for trigger in triggers {
+            let mountedPath = trigger.mountedURL?.standardizedFileURL.path
+            for snapshot in snapshots where snapshot.isEnabled && snapshot.triggerType == .device {
+                guard readyDeviceTaskIds.contains(snapshot.id),
+                      !triggeredTaskIds.contains(snapshot.id) else {
+                    continue
+                }
+
+                let matchesMountedVolume: Bool
+                if let mountedPath, let devicePath = snapshot.triggerDevicePath {
+                    let normalizedDevicePath = URL(fileURLWithPath: devicePath).standardizedFileURL.path
+                    matchesMountedVolume = normalizedDevicePath == mountedPath
+                        || TaskValidation.isPath(normalizedDevicePath, insideVolume: mountedPath)
+                } else {
+                    matchesMountedVolume = false
+                }
+
+                let becameNewlyAccessible = !trigger.previouslyWatchedIds.contains(snapshot.id)
+                if matchesMountedVolume || becameNewlyAccessible {
+                    triggeredTaskIds.insert(snapshot.id)
+                    triggerSync(taskId: snapshot.id)
+                }
+            }
+        }
     }
 
     private func cleanupObsoleteTimers(retaining activeTimerIds: Set<UUID>) {
@@ -691,11 +728,11 @@ final class BackgroundSyncManager {
         triggerSync(taskId: taskId)
     }
 
-    private func handleSyncFinished(taskId: UUID, status: SyncRunStatus) {
+    private func handleSyncFinished(taskId: UUID, status: SyncRunStatus, wasCancelling: Bool) {
         trailingSyncTasks.removeValue(forKey: taskId)?.cancel()
 
         guard needsResyncTaskIds.remove(taskId) != nil else { return }
-        guard status != .stopped else { return }
+        guard status == .success, !wasCancelling else { return }
         guard isStarted, fileWatchers[taskId] != nil else { return }
 
         lastTriggeredTimes[taskId] = ContinuousClock.now
