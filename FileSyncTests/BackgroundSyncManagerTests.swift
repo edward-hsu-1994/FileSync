@@ -409,4 +409,87 @@ struct BackgroundSyncManagerTests {
         #expect(runner.startedTaskIds == [task.id])
         #expect(task.lastRunStatus == .stopped)
     }
+
+    @Test
+    func setupWatcherPersistsRefreshedBookmarkOnceWithoutLoopOrWatcherRecreation() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let staleBookmark = Data([0x01, 0x02])
+        let refreshedBookmark = Data([0x03, 0x04])
+        let secondStaleBookmark = Data([0x05, 0x06])
+        let secondRefreshedBookmark = Data([0x07, 0x08])
+        let resolverCount = Mutex(0)
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = RecordingSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            accessibilityChecker: { _, _ in true },
+            bookmarkResolver: { path, bookmark in
+                resolverCount.withLock { $0 += 1 }
+                let refreshed: Data?
+                if bookmark == staleBookmark {
+                    refreshed = refreshedBookmark
+                } else if bookmark == secondStaleBookmark {
+                    refreshed = secondRefreshedBookmark
+                } else {
+                    refreshed = nil
+                }
+                return SecurityScopedBookmarkResolver.ResolvedAccess(
+                    url: URL(fileURLWithPath: path),
+                    isSecurityScoped: false,
+                    refreshedBookmark: refreshed,
+                    didResolveFromBookmark: true
+                )
+            }
+        )
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Refreshed Bookmark Watcher Task",
+            sourcePath: tempDir.path,
+            sourceBookmark: staleBookmark,
+            destinationPath: tempDir.path + "_dst",
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .realtime,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+        let initialWatcherId = manager.activeWatcherIdentity(for: task.id)
+        #expect(initialWatcherId != nil)
+        #expect(manager.activeWatcherPath(for: task.id) == tempDir.path)
+        #expect(task.sourceBookmark == refreshedBookmark)
+        #expect(resolverCount.withLock { $0 } == 1)
+
+        // Allow any didSave-triggered refreshTasks() to run and confirm no loop occurs.
+        try? await Task.sleep(for: .milliseconds(80))
+        manager.refreshTasks()
+        #expect(resolverCount.withLock { $0 } == 1)
+        #expect(manager.activeWatcherIdentity(for: task.id) == initialWatcherId)
+
+        // Updating bookmark externally for the same resolved path refreshes and keeps existing watcher alive.
+        task.sourceBookmark = secondStaleBookmark
+        try container.mainContext.save()
+        await waitUntil { task.sourceBookmark == secondRefreshedBookmark }
+        try? await Task.sleep(for: .milliseconds(80))
+
+        #expect(task.sourceBookmark == secondRefreshedBookmark)
+        #expect(resolverCount.withLock { $0 } == 2)
+        #expect(manager.activeWatcherIdentity(for: task.id) == initialWatcherId)
+    }
 }
