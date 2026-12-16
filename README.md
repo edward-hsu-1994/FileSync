@@ -4,7 +4,7 @@
 
 <h1 align="center">FileSync</h1>
 
-[![macOS](https://img.shields.io/badge/platform-macOS%2015.0%2B-blue.svg)](https://developer.apple.com/macos/)
+[![macOS](https://img.shields.io/badge/platform-macOS%2026.5%2B-blue.svg)](https://developer.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-red.svg)](https://developer.apple.com/swiftui/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.md)
@@ -32,27 +32,41 @@ By leveraging **Security-Scoped Bookmarks**, FileSync persists permission scopes
 
 ## 🏗️ Architecture
 
-FileSync coordinates user interface components, persistence database layers, and daemon triggers asynchronously:
+FileSync separates UI presentation, background scheduling, volume monitoring, sync execution, and SwiftData persistence under Swift 6 strict concurrency:
 
 ```mermaid
 graph TD
     App[FileSyncApp.swift] --> |Initialize SwiftData| Data[SyncTaskDataModel]
+    App --> |Create & Reconcile| Coord[SyncCoordinator.swift]
+    App --> |Observe Volumes| Vol[VolumeMonitor.swift]
     App --> |Register Menu Item| Bar[StatusBarManager.swift]
+    App --> |Start Watchers & Timers| BackgroundSync[BackgroundSyncManager.swift]
     Bar --> |Displays View| Main[ContentView.swift]
-    Main --> |File Dialogs / Create Bookmarks| Form[TaskFormView.swift]
-    Main --> |User Language Config| Prefs[PreferencesView.swift]
+    Main --> |Views / Components| Subviews[TaskRowView / HistoryListView / Components]
+    Main --> |File Dialogs & Validation| Form[TaskFormView.swift]
+    Main --> |User Settings| Prefs[PreferencesView.swift]
     Main --> |Translate Keys| Lang[LanguageManager]
-    Main --> |Schedule / FSEvents| BackgroundSync[BackgroundSyncManager.swift]
-    BackgroundSync --> |Executes Rsync| ShellTask[SyncTask.swift]
+    Main --> |Trigger / Cancel| Coord
+    BackgroundSync --> |Schedule / FSEvents / Device| Coord
+    BackgroundSync --> |Volume Events| Vol
+    Coord --> |Execute Rsync| Runner[RsyncProcessRunner.swift]
+    Runner --> |Parse Progress| Parser[RsyncOutputParser.swift]
+    Runner --> |Resolve Bookmarks| Bookmark[SecurityScopedBookmarkResolver.swift]
+    Coord --> |Persist Runs & Bookmarks| Data
 ```
 
 ### Module Descriptions
 
-- **`FileSyncApp.swift`**: Bootstraps the application, configures the SwiftData storage container, and initializes the menu bar status manager.
-- **`StatusBarManager.swift`**: Handles the system status bar icon, controls popover behaviors, and manages window focus events.
-- **`BackgroundSyncManager.swift`**: The orchestrator of background execution. It runs file watchers (`FSEventStream`) for real-time mode and configures timer scheduling.
-- **`SyncTask.swift`**: Represents the domain business logic and rsync subprocess execution wrapper. Inspects paths validity before running, resolves sandbox URLs via security-scoped bookmarks, and streams progress updates.
-- **`TaskFormView.swift`**: Interactive modal for creating and updating tasks. Calls standard macOS `NSOpenPanel` to secure directory read-write scopes.
+- **`FileSyncApp.swift`**: Bootstraps the application, initializes the SwiftData `ModelContainer` (with interactive error recovery / in-memory fallback), creates shared services (`SyncCoordinator`, `VolumeMonitor`, `AppUIState`), and starts the status bar and background engines.
+- **`StatusBarManager.swift`**: Manages the system status bar icon, popover lifecycle, `AppUIState`, and right-click menu actions routed directly to `SyncCoordinator`.
+- **`ContentView.swift` & `Views/` / `Components/` / `Helpers/`**: Modular SwiftUI interface split into `TaskRowView`, `HistoryListView`, `TaskPathRow`, `HoverIconButton`, and `SyncPresentationHelpers`.
+- **`TaskFormView.swift` & `TaskValidation.swift`**: Interactive modal for creating/editing tasks, managing security-scoped `NSOpenPanel` bookmarks, and validating paths and external device containment.
+- **`VolumeMonitor.swift`**: Observes `NSWorkspace.shared.notificationCenter` mount/unmount events and enumerates external volumes cleanly for both background triggers and UI forms.
+- **`BackgroundSyncManager.swift`**: Reconciles `ModelContext.didSave` and `VolumeMonitor` updates, manages `FSEventStream` watchers and interval timers, and delegates execution to `SyncCoordinator`.
+- **`SyncCoordinator.swift`**: `@MainActor @Observable` state machine managing active sync runs, live progress updates, duplicate-run protection, cancellation, launch-time stale run recovery, and SwiftData persistence.
+- **`RsyncProcessRunner.swift` & `RsyncOutputParser.swift`**: Thread-safe (`Synchronization.Mutex`) subprocess execution wrapper for the bundled `rsync` helper and streaming stdout/progress parser.
+- **`SecurityScopedBookmarkResolver.swift`**: Resolves security-scoped bookmarks for sandboxed directory access and refreshes stale bookmark data.
+- **`SyncTask.swift` & `SyncTaskDataModel.swift`**: Domain models and SwiftData `@Model` persistence layer with cached run-summary fields and capped run history.
 
 ---
 
@@ -60,8 +74,8 @@ graph TD
 
 ### System Requirements
 
-- **Operating System**: macOS 15.0 or later.
-- **Development Tooling**: Xcode 16.0 or later.
+- **Operating System**: macOS 26.5 or later.
+- **Development Tooling**: Xcode with Swift 6.0 and macOS 26.5 SDK support.
 
 ### Makefile Automation
 
@@ -86,6 +100,14 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme File
 
 # 3. Launch the compiled application
 open ~/Library/Developer/Xcode/DerivedData/FileSync-*/Build/Products/Debug/FileSync.app
+```
+
+### Running Tests
+
+FileSync includes a `FileSyncTests` unit test target (Swift Testing) covering `SyncCoordinator`, `BackgroundSyncManager`, `RsyncProcessRunner`, `RsyncOutputParser`, `SecurityScopedBookmarkResolver`, `TaskValidation`, and `SyncTaskDataModel`:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme FileSync -configuration Debug -destination 'platform=macOS' test
 ```
 
 ---
