@@ -134,4 +134,73 @@ struct RsyncProcessRunnerTests {
         }
         #expect(helperEvents.withLock { $0 } == [.failed(.rsyncHelperNotFound(missingHelper.path))])
     }
+
+    @Test
+    func terminalEventPrefersCompletedWhenExitStatusIsZeroEvenIfCancelled() {
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 0, isCancelled: true, stderrSummary: "ignored") == .completed
+        )
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 1, isCancelled: true, stderrSummary: "terminated") == .stopped
+        )
+        #expect(
+            RsyncProcessRunner.terminalEvent(exitStatus: 1, isCancelled: false, stderrSummary: "boom")
+                == .failed(.processFailed(exitCode: 1, stderr: "boom"))
+        )
+    }
+
+    @Test
+    func postExitCancelOnZeroExitRunEmitsCompletedAndAllowsSubsequentRun() async throws {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseURL) }
+
+        try "first".write(to: srcURL.appendingPathComponent("file1.txt"), atomically: true, encoding: .utf8)
+
+        let runner = RsyncProcessRunner()
+        let taskId = UUID()
+        let firstRunToken = UUID()
+        let firstEvents = Mutex<[SyncExecutionEvent]>([])
+
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: taskId,
+                runToken: firstRunToken,
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            firstEvents.withLock { $0.append(event) }
+        }
+
+        // Simulate cancel(runToken:) arriving after the process exited 0.
+        runner.cancel(runToken: firstRunToken)
+        #expect(firstEvents.withLock { $0 }.last == .completed)
+        #expect(!firstEvents.withLock { $0 }.contains(.stopped))
+
+        // Subsequent run for the same taskId with a fresh runToken must still succeed.
+        try "second".write(to: srcURL.appendingPathComponent("file2.txt"), atomically: true, encoding: .utf8)
+        let secondEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: taskId,
+                runToken: UUID(),
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            secondEvents.withLock { $0.append(event) }
+        }
+
+        let secondRecorded = secondEvents.withLock { $0 }
+        #expect(secondRecorded.last == .completed)
+        #expect(!secondRecorded.contains(.stopped))
+        #expect(FileManager.default.fileExists(atPath: dstURL.appendingPathComponent("file2.txt").path))
+    }
 }

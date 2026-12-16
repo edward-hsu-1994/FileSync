@@ -255,23 +255,13 @@ final class SyncCoordinator {
 
         case .completed:
             activeStatuses.removeValue(forKey: taskId)
-            if currentStatus.isCancelling {
-                persistTerminalRun(
-                    taskId: taskId,
-                    status: .stopped,
-                    startTime: startTime,
-                    message: L10n.statusStopped,
-                    progress: currentStatus.progress
-                )
-            } else {
-                persistTerminalRun(
-                    taskId: taskId,
-                    status: .success,
-                    startTime: startTime,
-                    message: L10n.syncCompleted,
-                    progress: 1.0
-                )
-            }
+            persistTerminalRun(
+                taskId: taskId,
+                status: .success,
+                startTime: startTime,
+                message: L10n.syncCompleted,
+                progress: 1.0
+            )
             return true
 
         case .stopped:

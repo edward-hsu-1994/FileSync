@@ -340,14 +340,14 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
                 collector.appendStderr(remainingStderr)
             }
 
-            let wasCancelled = consumeCancelled(runToken: request.runToken)
-            if wasCancelled {
-                onEvent(.stopped)
-            } else if exitStatus == 0 {
-                onEvent(.completed)
-            } else {
-                onEvent(.failed(.processFailed(exitCode: exitStatus, stderr: collector.errorSummary())))
-            }
+            let isCancelled = consumeCancelled(runToken: request.runToken)
+            onEvent(
+                Self.terminalEvent(
+                    exitStatus: exitStatus,
+                    isCancelled: isCancelled,
+                    stderrSummary: collector.errorSummary()
+                )
+            )
         } catch {
             try? outputPipe.fileHandleForWriting.close()
             try? errorPipe.fileHandleForWriting.close()
@@ -371,6 +371,20 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
 
         if let activeProcess, activeProcess.isRunning {
             activeProcess.terminate()
+        }
+    }
+
+    internal static func terminalEvent(
+        exitStatus: Int32,
+        isCancelled: Bool,
+        stderrSummary: @autoclosure () -> String
+    ) -> SyncExecutionEvent {
+        if exitStatus == 0 {
+            return .completed
+        } else if isCancelled {
+            return .stopped
+        } else {
+            return .failed(.processFailed(exitCode: exitStatus, stderr: stderrSummary()))
         }
     }
 

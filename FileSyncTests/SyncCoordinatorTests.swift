@@ -369,13 +369,8 @@ struct SyncCoordinatorTests {
         #expect(runs.first?.message == L10n.statusStopped)
     }
 
-    @Test(
-        arguments: [
-            SyncExecutionEvent.completed,
-            SyncExecutionEvent.failed(.processFailed(exitCode: 1, stderr: "aborted"))
-        ]
-    )
-    func cancellingNormalizesCompletedAndFailedTerminalEventsToStopped(terminalEvent: SyncExecutionEvent) async throws {
+    @Test
+    func cancellingStillPersistsSuccessWhenRunnerReportsCompleted() async throws {
         let container = try AppDelegate.makeModelContainer(inMemory: true)
         let task = try makeTask(in: container)
         let runner = MockSyncProcessRunner(behavior: .waitUntilFinished)
@@ -387,12 +382,40 @@ struct SyncCoordinatorTests {
         coordinator.cancelSync(taskId: task.id)
         #expect(coordinator.activeStatus(for: task.id)?.isCancelling == true)
 
-        runner.finishRun(taskId: task.id, with: [terminalEvent])
+        runner.finishRun(taskId: task.id, with: [.completed])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(coordinator.activeStatus(for: task.id) == nil)
+        #expect(task.lastRunStatus == .success)
+        #expect(task.lastRunMessage == L10n.syncCompleted)
+        #expect(task.lastSyncedTime != nil)
+        let runs = task.decodedRuns()
+        #expect(runs.count == 1)
+        #expect(runs.first?.status == .success)
+        #expect(runs.first?.message == L10n.syncCompleted)
+        #expect(runs.first?.progress == 1.0)
+    }
+
+    @Test
+    func cancellingNormalizesFailedTerminalEventToStopped() async throws {
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = try makeTask(in: container)
+        let runner = MockSyncProcessRunner(behavior: .waitUntilFinished)
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !runner.startedRequests.isEmpty }
+
+        coordinator.cancelSync(taskId: task.id)
+        #expect(coordinator.activeStatus(for: task.id)?.isCancelling == true)
+
+        runner.finishRun(taskId: task.id, with: [.failed(.processFailed(exitCode: 1, stderr: "aborted"))])
         await waitUntil { !coordinator.isSyncing(taskId: task.id) }
 
         #expect(coordinator.activeStatus(for: task.id) == nil)
         #expect(task.lastRunStatus == .stopped)
         #expect(task.lastRunMessage == L10n.statusStopped)
+        #expect(task.lastSyncedTime == nil)
         let runs = task.decodedRuns()
         #expect(runs.count == 1)
         #expect(runs.first?.status == .stopped)
