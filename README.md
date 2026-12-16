@@ -21,7 +21,7 @@ By leveraging **Security-Scoped Bookmarks**, FileSync persists permission scopes
 - **Strict Sandbox Compatibility**: Fully compliant with Mac App Sandbox requirements. Persists folder permissions across launches recursively using security-scoped bookmarks.
 - **Comprehensive Sync Triggers**:
   - **Manual Trigger**: Run synchronization tasks on-demand.
-  - **USB Device Trigger**: Detects external disk mounting/unmounting events instantly and executes designated tasks automatically.
+  - **USB Device Trigger**: Detects external disk mounting/unmounting events instantly, executes designated tasks automatically upon connection, and monitors source changes in real time while the device remains mounted and accessible.
   - **Real-Time Monitoring**: Watches directories via macOS `FSEvents` and triggers instant synchronization when files are updated, created, or deleted.
   - **Scheduled Interval**: Triggers runs on a recurring cron-like schedule (e.g., every few minutes/hours).
 - **Metadata Protection & Exclusions**: Avoids backup pollution by excluding platform metadata like AppleDouble files (`._*`) during deletion passes.
