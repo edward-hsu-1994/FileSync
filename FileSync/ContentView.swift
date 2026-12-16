@@ -19,7 +19,7 @@ struct ContentView: View {
     @ObservedObject private var languageManager = LanguageManager.shared
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2"
     }
 
     @State private var selectedTab = 0 // 0: Sync Tasks, 1: History

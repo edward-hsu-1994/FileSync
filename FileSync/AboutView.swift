@@ -20,10 +20,10 @@ struct AboutView: View {
     @State private var selectedTab = 0 // 0: This App, 1: Components
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2"
     }
     private var appBuild: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
     }
     @State private var isHoveringTab0 = false
     @State private var isHoveringTab1 = false
