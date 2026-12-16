@@ -79,9 +79,15 @@ nonisolated protocol SyncProcessRunning: Sendable {
 
 /// Thread-safe accumulator for `Pipe` stdout/stderr chunks backed by `Synchronization.Mutex`.
 nonisolated final class PipeOutputCollector: Sendable {
+    static let maxBufferedBytes = 8192
+    static let maxSummaryLines = 20
+    static let maxSummaryBytes = 4096
+    static let truncationMarker = "... (earlier stderr truncated)\n"
+
     private struct PipeAccumulator {
         var stdoutBuffer: [UInt8] = []
-        var errorOutput: String = ""
+        var stderrBuffer: [UInt8] = []
+        var didTruncateStderr = false
     }
 
     private let state = Mutex(PipeAccumulator())
@@ -104,16 +110,77 @@ nonisolated final class PipeOutputCollector: Sendable {
 
     func appendStderr(_ data: Data) {
         guard !data.isEmpty else { return }
-        let chunk = String(decoding: data, as: UTF8.self)
         state.withLock { accumulator in
-            accumulator.errorOutput += chunk
+            if data.count >= Self.maxBufferedBytes {
+                if !accumulator.stderrBuffer.isEmpty || data.count > Self.maxBufferedBytes {
+                    accumulator.didTruncateStderr = true
+                }
+                accumulator.stderrBuffer = Self.trimLeadingContinuationBytes(
+                    Array(data.suffix(Self.maxBufferedBytes))
+                )
+                return
+            }
+
+            accumulator.stderrBuffer.append(contentsOf: data)
+            if accumulator.stderrBuffer.count > Self.maxBufferedBytes {
+                accumulator.didTruncateStderr = true
+                let excess = accumulator.stderrBuffer.count - Self.maxBufferedBytes
+                var startIndex = excess
+                while startIndex < accumulator.stderrBuffer.count,
+                      (accumulator.stderrBuffer[startIndex] & 0xC0) == 0x80 {
+                    startIndex += 1
+                }
+                accumulator.stderrBuffer.removeFirst(startIndex)
+            }
         }
     }
 
     func errorSummary() -> String {
-        state.withLock { accumulator in
-            accumulator.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (buffer, didTruncateBuffer) = state.withLock { accumulator in
+            (accumulator.stderrBuffer, accumulator.didTruncateStderr)
         }
+
+        let decoded = String(decoding: buffer, as: UTF8.self)
+        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        var lines = trimmed.components(separatedBy: "\n")
+        var wasTruncated = didTruncateBuffer
+
+        if lines.count > Self.maxSummaryLines {
+            lines = Array(lines.suffix(Self.maxSummaryLines))
+            wasTruncated = true
+        }
+
+        let markerByteCount = Self.truncationMarker.utf8.count
+        let initialBudget = wasTruncated ? max(0, Self.maxSummaryBytes - markerByteCount) : Self.maxSummaryBytes
+
+        var joined = lines.joined(separator: "\n")
+        if joined.utf8.count > initialBudget {
+            wasTruncated = true
+            let truncatedBudget = max(0, Self.maxSummaryBytes - markerByteCount)
+            while lines.count > 1 && lines.joined(separator: "\n").utf8.count > truncatedBudget {
+                lines.removeFirst()
+            }
+            joined = lines.joined(separator: "\n")
+            if joined.utf8.count > truncatedBudget {
+                let tailBytes = Self.trimLeadingContinuationBytes(Array(joined.utf8.suffix(truncatedBudget)))
+                joined = String(decoding: tailBytes, as: UTF8.self)
+            }
+        }
+
+        if wasTruncated {
+            return Self.truncationMarker + joined
+        }
+        return joined
+    }
+
+    private static func trimLeadingContinuationBytes(_ bytes: [UInt8]) -> [UInt8] {
+        var startIndex = 0
+        while startIndex < bytes.count, (bytes[startIndex] & 0xC0) == 0x80 {
+            startIndex += 1
+        }
+        return startIndex == 0 ? bytes : Array(bytes[startIndex...])
     }
 }
 

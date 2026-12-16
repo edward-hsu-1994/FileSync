@@ -315,4 +315,109 @@ struct RsyncProcessRunnerTests {
         #expect(syncedFiles.contains("readable-01.txt"))
         #expect(syncedFiles.contains("readable-30.txt"))
     }
+
+    @Test
+    func pipeOutputCollectorPreservesSmallStderrVerbatim() {
+        let collector = PipeOutputCollector()
+        collector.appendStderr(Data("  rsync: warning line 1\n".utf8))
+        collector.appendStderr(Data("rsync: error line 2\n  ".utf8))
+
+        #expect(collector.errorSummary() == "rsync: warning line 1\nrsync: error line 2")
+    }
+
+    @Test
+    func pipeOutputCollectorBoundsHugeMultiByteStderrAndPreservesValidUTF8Tail() {
+        let collector = PipeOutputCollector()
+        let fullPayload = (1...2500)
+            .map { String(format: "錯誤訊息-%04d-中文測試內容", $0) }
+            .joined(separator: "\n") + "\n"
+        let bytes = Array(fullPayload.utf8)
+        #expect(bytes.count > 64 * 1024)
+
+        // Feed in small prime-sized chunks to split multi-byte UTF-8 characters across chunk boundaries.
+        var offset = 0
+        let chunkSize = 13
+        while offset < bytes.count {
+            let end = min(offset + chunkSize, bytes.count)
+            collector.appendStderr(Data(bytes[offset..<end]))
+            offset = end
+        }
+
+        let summary = collector.errorSummary()
+        #expect(summary.hasPrefix(PipeOutputCollector.truncationMarker))
+        #expect(summary.utf8.count <= PipeOutputCollector.maxSummaryBytes)
+        #expect(!summary.contains("\u{FFFD}"))
+        #expect(summary.contains("錯誤訊息-2500-中文測試內容"))
+        #expect(!summary.contains("錯誤訊息-0001-中文測試內容"))
+
+        let bodyLines = summary
+            .dropFirst(PipeOutputCollector.truncationMarker.count)
+            .components(separatedBy: "\n")
+        #expect(bodyLines.count <= PipeOutputCollector.maxSummaryLines)
+
+        // Single huge line with multi-byte UTF-8 characters must also stay bounded cleanly.
+        let singleLineCollector = PipeOutputCollector()
+        let hugeLine = String(repeating: "漢", count: 4000)
+        singleLineCollector.appendStderr(Data(hugeLine.utf8))
+        let singleSummary = singleLineCollector.errorSummary()
+        #expect(singleSummary.hasPrefix(PipeOutputCollector.truncationMarker))
+        #expect(singleSummary.utf8.count <= PipeOutputCollector.maxSummaryBytes)
+        #expect(!singleSummary.contains("\u{FFFD}"))
+    }
+
+    @Test
+    func boundsHugeStderrFromFailingRsyncProcess() async throws {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+
+        var lockedURLs: [URL] = []
+        defer {
+            for url in lockedURLs {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            }
+            try? FileManager.default.removeItem(at: baseURL)
+        }
+
+        let longSuffix = String(repeating: "x", count: 140)
+        for index in 1...80 {
+            let lockedURL = srcURL.appendingPathComponent(String(format: "unreadable-%03d-%@.txt", index, longSuffix))
+            try "locked".write(to: lockedURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedURL.path)
+            lockedURLs.append(lockedURL)
+        }
+
+        let runner = RsyncProcessRunner()
+        let events = Mutex<[SyncExecutionEvent]>([])
+
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                runToken: UUID(),
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            events.withLock { $0.append(event) }
+        }
+
+        let recorded = events.withLock { $0 }
+        guard case .failed(.processFailed(let exitCode, let stderr)) = recorded.last else {
+            Issue.record("Expected terminal .failed(.processFailed), got \(String(describing: recorded.last))")
+            return
+        }
+        #expect(exitCode != 0)
+        #expect(stderr.hasPrefix(PipeOutputCollector.truncationMarker))
+        #expect(stderr.utf8.count <= PipeOutputCollector.maxSummaryBytes)
+        #expect(!stderr.contains("unreadable-001-"))
+
+        let bodyLines = stderr
+            .dropFirst(PipeOutputCollector.truncationMarker.count)
+            .components(separatedBy: "\n")
+        #expect(bodyLines.count <= PipeOutputCollector.maxSummaryLines)
+    }
 }
