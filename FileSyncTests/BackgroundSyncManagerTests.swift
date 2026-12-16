@@ -654,4 +654,65 @@ struct BackgroundSyncManagerTests {
         #expect(recordedResolves.first?.path == source2.path)
         #expect(recordedResolves.first?.isMainThread == false)
     }
+
+    @Test
+    func userStoppingManualSyncCancelsArmedTrailingRealtimeTask() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let runner = ControllableSyncRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+        let monitor = VolumeMonitor(startObserving: false)
+        let manager = BackgroundSyncManager(
+            settleDelay: .zero,
+            realtimeThrottleInterval: .milliseconds(120)
+        ) { _, _ in true }
+        defer {
+            manager.stop()
+            monitor.stop()
+        }
+
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Trailing Cancel Race Task",
+            sourcePath: tempDir.path,
+            sourceBookmark: nil,
+            destinationPath: tempDir.path + "_dst",
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .realtime,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        manager.start(modelContainer: container, syncCoordinator: coordinator, volumeMonitor: monitor)
+
+        // 1. Complete Sync #1 to arm the throttle window.
+        manager.simulateFileChange(for: task.id)
+        await waitUntil { runner.activeRunCount == 1 }
+        runner.finishLatestRun(for: task.id, with: [.completed])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        #expect(runner.startedTaskIds.count == 1)
+
+        // 2. File change arrives inside throttle window, arming trailingSyncTasks[task.id].
+        manager.simulateFileChange(for: task.id)
+        #expect(runner.startedTaskIds.count == 1)
+
+        // 3. Before the trailing timer fires, user starts Sync #2 manually and cancels it (.stopped).
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { runner.startedTaskIds.count == 2 && runner.activeRunCount == 1 }
+        coordinator.cancelSync(taskId: task.id)
+        runner.finishLatestRun(for: task.id, with: [.stopped])
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        // 4. Wait past realtimeThrottleInterval: armed trailing task must NOT fire after user stopped sync.
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(runner.startedTaskIds.count == 2)
+        #expect(task.lastRunStatus == .stopped)
+    }
 }

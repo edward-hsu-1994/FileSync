@@ -673,9 +673,9 @@ final class BackgroundSyncManager {
                     let remaining = realtimeThrottleInterval - elapsed
                     trailingSyncTasks[taskId] = Task { @MainActor [weak self] in
                         try? await Task.sleep(for: remaining, clock: .continuous)
-                        guard let self else { return }
+                        guard !Task.isCancelled, let self else { return }
                         self.trailingSyncTasks.removeValue(forKey: taskId)
-                        guard !Task.isCancelled, self.isStarted, self.fileWatchers[taskId] != nil else {
+                        guard self.isStarted, self.fileWatchers[taskId] != nil else {
                             return
                         }
                         self.triggerSyncWithThrottling(taskId: taskId)
@@ -692,12 +692,12 @@ final class BackgroundSyncManager {
     }
 
     private func handleSyncFinished(taskId: UUID, status: SyncRunStatus) {
+        trailingSyncTasks.removeValue(forKey: taskId)?.cancel()
+
         guard needsResyncTaskIds.remove(taskId) != nil else { return }
         guard status != .stopped else { return }
         guard isStarted, fileWatchers[taskId] != nil else { return }
 
-        trailingSyncTasks[taskId]?.cancel()
-        trailingSyncTasks.removeValue(forKey: taskId)
         lastTriggeredTimes[taskId] = ContinuousClock.now
         triggerSync(taskId: taskId)
     }
