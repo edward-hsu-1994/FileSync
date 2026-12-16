@@ -231,11 +231,14 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         let outputHandle = outputPipe.fileHandleForReading
         let errorHandle = errorPipe.fileHandleForReading
         let collector = PipeOutputCollector()
+        let stdoutEOF = PipeEOFSignal()
+        let stderrEOF = PipeEOFSignal()
 
         outputHandle.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                stdoutEOF.markEOF()
                 return
             }
             let parsedLines = collector.appendStdout(data)
@@ -246,6 +249,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                stderrEOF.markEOF()
                 return
             }
             collector.appendStderr(data)
@@ -296,7 +300,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         do {
             try process.run()
 
-            // Close parent write ends immediately so post-termination readToEnd() sees EOF cleanly.
+            // Close parent write ends immediately so readabilityHandler observes EOF cleanly on child exit.
             try? outputPipe.fileHandleForWriting.close()
             try? errorPipe.fileHandleForWriting.close()
 
@@ -323,21 +327,12 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
                 }
             }
 
-            // Clear handlers before draining remaining pipe bytes under collector's Mutex lock.
-            outputHandle.readabilityHandler = nil
-            errorHandle.readabilityHandler = nil
-
-            if let remainingStdout = try? outputHandle.readToEnd(), !remainingStdout.isEmpty {
-                let parsedLines = collector.appendStdout(remainingStdout)
-                Self.emitParsedLines(parsedLines, onEvent: onEvent)
-            }
+            // Await pipe EOF via readabilityHandler before flushing trailing buffered lines.
+            await stdoutEOF.wait()
+            await stderrEOF.wait()
 
             if let trailingLine = collector.flushRemainingStdout() {
                 Self.emitParsedLines([trailingLine], onEvent: onEvent)
-            }
-
-            if let remainingStderr = try? errorHandle.readToEnd(), !remainingStderr.isEmpty {
-                collector.appendStderr(remainingStderr)
             }
 
             let isCancelled = consumeCancelled(runToken: request.runToken)
@@ -404,6 +399,41 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
             }
             if let fileMessage = parsed.fileMessage {
                 onEvent(.syncingFile(fileMessage))
+            }
+        }
+    }
+}
+
+private nonisolated final class PipeEOFSignal: Sendable {
+    private struct State {
+        var continuation: CheckedContinuation<Void, Never>?
+        var isEOF = false
+    }
+
+    private let state = Mutex(State())
+
+    func markEOF() {
+        let continuation = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            guard !state.isEOF else { return nil }
+            state.isEOF = true
+            let existing = state.continuation
+            state.continuation = nil
+            return existing
+        }
+        continuation?.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let alreadyEOF = state.withLock { state -> Bool in
+                if state.isEOF {
+                    return true
+                }
+                state.continuation = continuation
+                return false
+            }
+            if alreadyEOF {
+                continuation.resume()
             }
         }
     }

@@ -203,4 +203,116 @@ struct RsyncProcessRunnerTests {
         #expect(!secondRecorded.contains(.stopped))
         #expect(FileManager.default.fileExists(atPath: dstURL.appendingPathComponent("file2.txt").path))
     }
+
+    @Test
+    func drainsAllMultiChunkStdoutLinesStrictlyBeforeCompletedEvent() async throws {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseURL) }
+
+        let fileCount = 120
+        let payload = String(repeating: "a", count: 512)
+        for index in 1...fileCount {
+            let name = String(format: "item-%03d.txt", index)
+            try payload.write(to: srcURL.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+
+        let runner = RsyncProcessRunner()
+        let events = Mutex<[SyncExecutionEvent]>([])
+
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                runToken: UUID(),
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            events.withLock { $0.append(event) }
+        }
+
+        let recorded = events.withLock { $0 }
+        #expect(recorded.last == .completed)
+        #expect(recorded.count(where: { $0 == .completed }) == 1)
+
+        let syncedFiles = Set(recorded.compactMap { event -> String? in
+            if case .syncingFile(let name) = event {
+                return name
+            }
+            return nil
+        })
+        for index in 1...fileCount {
+            let expectedName = String(format: "item-%03d.txt", index)
+            #expect(syncedFiles.contains(expectedName))
+            #expect(FileManager.default.fileExists(atPath: dstURL.appendingPathComponent(expectedName).path))
+        }
+    }
+
+    @Test
+    func drainsStdoutAndStderrBeforeEmittingFailureOnUnreadableFiles() async throws {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+
+        var lockedURLs: [URL] = []
+        defer {
+            for url in lockedURLs {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            }
+            try? FileManager.default.removeItem(at: baseURL)
+        }
+
+        for index in 1...30 {
+            let okURL = srcURL.appendingPathComponent(String(format: "readable-%02d.txt", index))
+            try "ok-\(index)".write(to: okURL, atomically: true, encoding: .utf8)
+        }
+        for index in 1...15 {
+            let lockedURL = srcURL.appendingPathComponent(String(format: "locked-%02d.txt", index))
+            try "secret-\(index)".write(to: lockedURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedURL.path)
+            lockedURLs.append(lockedURL)
+        }
+
+        let runner = RsyncProcessRunner()
+        let events = Mutex<[SyncExecutionEvent]>([])
+
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                runToken: UUID(),
+                source: SyncTaskPath(path: srcURL.path),
+                target: SyncTaskPath(path: dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            events.withLock { $0.append(event) }
+        }
+
+        let recorded = events.withLock { $0 }
+        guard case .failed(.processFailed(let exitCode, let stderr)) = recorded.last else {
+            Issue.record("Expected terminal .failed(.processFailed), got \(String(describing: recorded.last))")
+            return
+        }
+        #expect(exitCode != 0)
+        #expect(stderr.localizedCaseInsensitiveContains("permission denied"))
+        #expect(stderr.contains("locked-01.txt"))
+        #expect(stderr.contains("locked-15.txt"))
+
+        let syncedFiles = Set(recorded.compactMap { event -> String? in
+            if case .syncingFile(let name) = event {
+                return name
+            }
+            return nil
+        })
+        #expect(syncedFiles.contains("readable-01.txt"))
+        #expect(syncedFiles.contains("readable-30.txt"))
+    }
 }
