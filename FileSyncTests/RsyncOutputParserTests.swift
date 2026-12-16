@@ -58,7 +58,7 @@ struct RsyncOutputParserTests {
             "total size is 1,048,576  speedup is 812.85",
             "xfr#1, to-chk=0/5",
             "xfr#2, ir-chk=3/10",
-            "    512  50%    1.00kB/s"
+            "    512  50%    1.00kB/s    0:00:00"
         ]
     )
     func filtersRsyncMetadataAndBlankLines(line: String) {
@@ -80,7 +80,10 @@ struct RsyncOutputParserTests {
             ("notes/sent items/summary.txt", "notes/sent items/summary.txt"),
             ("sent items/doc.txt", "sent items/doc.txt"),
             ("docs/total size is small.md", "docs/total size is small.md"),
-            ("  subfolder/100% archive.zip  ", "subfolder/100% archive.zip")
+            ("  subfolder/100% archive.zip  ", "subfolder/100% archive.zip"),
+            ("123 50% report.pdf", "123 50% report.pdf"),
+            ("2026 100% bonus.xlsx", "2026 100% bonus.xlsx"),
+            ("foo to-chk=1.txt", "foo to-chk=1.txt")
         ]
     )
     func preservesFilenamesContainingPercentagesOrMetadataSubstrings(line: String, expectedFilename: String) {

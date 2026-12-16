@@ -46,7 +46,7 @@ nonisolated enum RsyncOutputParser: Sendable {
     /// Parses a single `rsync` line into a clamped progress value (`0.0...1.0`) and/or a file message.
     static func parseLine(_ line: String) -> ParsedLine {
         var progress: Double?
-        if let match = line.firstMatch(of: #/^\s*[\d,]+\s+(\d+)%(?:\s|$)/#),
+        if let match = line.firstMatch(of: #/^\s*[\d,]+\s+(\d+)%\s+[\d.]+(?:[kMGTPE]?i?B\/s)\s+\d+:\d{2}:\d{2}(?:\s|$)/#),
            let percentValue = Double(match.1) {
             progress = min(max(percentValue / 100.0, 0.0), 1.0)
         }
@@ -56,8 +56,7 @@ nonisolated enum RsyncOutputParser: Sendable {
             || trimmed.hasPrefix("sending incremental file list")
             || trimmed.wholeMatch(of: #/^sent [\d,]+ bytes\b.*/#) != nil
             || trimmed.hasPrefix("total size is ")
-            || trimmed.contains("to-chk=")
-            || trimmed.contains("ir-chk=")
+            || trimmed.contains(#/\bxfr#\d+,\s*(?:to|ir)-chk=\d+\/\d+\b/#)
 
         let fileMessage: String?
         if !trimmed.isEmpty,
