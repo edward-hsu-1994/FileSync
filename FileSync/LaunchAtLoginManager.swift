@@ -9,6 +9,7 @@ import Foundation
 import ServiceManagement
 import Combine
 
+@MainActor
 class LaunchAtLoginManager: ObservableObject {
     static let shared = LaunchAtLoginManager()
     
@@ -24,7 +25,7 @@ class LaunchAtLoginManager: ObservableObject {
                 } catch {
                     print("Failed to register launch at login: \(error)")
                     // Revert state if registration failed
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         self.isEnabled = SMAppService.mainApp.status == .enabled
                     }
                 }
@@ -35,7 +36,7 @@ class LaunchAtLoginManager: ObservableObject {
                 } catch {
                     print("Failed to unregister launch at login: \(error)")
                     // Revert state if unregistration failed
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         self.isEnabled = SMAppService.mainApp.status == .enabled
                     }
                 }

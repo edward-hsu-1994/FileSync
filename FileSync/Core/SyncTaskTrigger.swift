@@ -8,7 +8,7 @@
 import Foundation
 
 /// Declares the triggering mode of a synchronization task.
-enum SyncTriggerType: String, Codable {
+nonisolated enum SyncTriggerType: String, Codable, Sendable, Equatable {
     /// Manual sync triggered by user interaction.
     case manual = "manual"
     /// Triggered when a specific USB/external storage device is mounted.
@@ -20,30 +20,30 @@ enum SyncTriggerType: String, Codable {
 }
 
 /// Defines a trigger rule for executing a synchronization task.
-protocol SyncTaskTrigger {
+nonisolated protocol SyncTaskTrigger: Sendable {
     /// The trigger type categorizing this rule.
     var type: SyncTriggerType { get }
 }
 
 /// A trigger that executes manually under user command.
-struct ManualTrigger: SyncTaskTrigger {
+nonisolated struct ManualTrigger: SyncTaskTrigger, Equatable {
     var type: SyncTriggerType { .manual }
 }
 
 /// A trigger that executes when a specified storage device is connected.
-struct DeviceTrigger: SyncTaskTrigger {
+nonisolated struct DeviceTrigger: SyncTaskTrigger, Equatable {
     var type: SyncTriggerType { .device }
     /// The mount path or identifier of the storage device.
     var devicePath: String
 }
 
 /// A trigger that monitors the source path and executes immediately on file system modifications.
-struct RealtimeTrigger: SyncTaskTrigger {
+nonisolated struct RealtimeTrigger: SyncTaskTrigger, Equatable {
     var type: SyncTriggerType { .realtime }
 }
 
 /// A trigger that executes periodically at a specified interval (in minutes).
-struct IntervalTrigger: SyncTaskTrigger {
+nonisolated struct IntervalTrigger: SyncTaskTrigger, Equatable {
     var type: SyncTriggerType { .interval }
     /// The interval in minutes.
     var interval: Int

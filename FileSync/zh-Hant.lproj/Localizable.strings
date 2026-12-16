@@ -8,11 +8,15 @@
 "history" = "歷史紀錄";
 "search_placeholder" = "搜尋任務...";
 "search_tasks" = "搜尋任務";
+"search_history_placeholder" = "搜尋歷史紀錄...";
 "no_tasks" = "尚無同步任務";
 "no_matching_tasks" = "找不到符合的任務";
+"no_history" = "尚無同步紀錄";
+"no_matching_history" = "找不到符合的歷史紀錄";
 "add_sync_task" = "新增同步任務";
 "edit_sync_task" = "編輯同步任務";
 "save" = "儲存";
+"done" = "完成";
 "cancel" = "取消";
 "task_name" = "任務名稱";
 "task_name_placeholder" = "例如: 我的文件同步";
@@ -24,30 +28,23 @@
 "run_all_syncs" = "全部同步";
 "pause_all_syncs" = "全部暫停";
 "preferences" = "偏好設定...";
-"check_for_updates" = "檢查更新...";
 "about_file_sync" = "關於 FileSync";
 "quit_file_sync" = "結束 FileSync";
 "version" = "版本";
 "detected_volumes" = "外置空間";
 "select_volume_placeholder" = "選擇偵測到的空間...";
-"set_as_source" = "設為來源";
-"set_as_destination" = "設為目的地";
 "trigger_type" = "觸發選項";
 "trigger_manual" = "僅手動觸發";
 "trigger_device" = "裝置插拔觸發（觸發後即時監控異動）";
+"trigger_device_short" = "外置裝置";
 "trigger_realtime" = "即時監控異動";
 "trigger_schedule" = "定時同步";
 "trigger_frequency" = "同步頻率";
 "trigger_device_error" = "來源或目的地資料夾必須位於所選的外置裝置內";
-"tab_trigger_settings" = "觸發選項";
-"tab_path_settings" = "路徑設定";
-"custom_minutes" = "自訂 (分鐘)";
 "minutes_format" = "%d 分鐘";
 "hours_format" = "%d 小時";
 "incremental_sync" = "增量同步 (不刪除目的地額外檔案)";
-
-
-
+"non_incremental_warning" = "注意：目的地中來源不存在的多餘檔案將會被刪除。";
 
 "status_idle" = "待命";
 "status_syncing" = "同步中";
@@ -55,16 +52,27 @@
 "status_error" = "發生錯誤";
 "status_pending" = "排隊中";
 "status_disabled" = "已停用";
+"status_stopped" = "已停止";
 "status_message_syncing" = "正在同步 %d 個任務...";
 "status_message_errors" = "有 %d 個任務發生錯誤";
 "status_message_all_synced" = "所有資料夾均已同步";
 "preparing_sync" = "準備同步中...";
-"copying_files" = "複製檔案 (%d%%)...";
-"deleting_extra_files" = "刪除目的地多餘檔案...";
 "sync_completed" = "同步完成";
-"sync_failed" = "寫入目的地失敗，請確認權限";
+"sync_completed_vanished_files" = "同步完成（部分來源檔案在傳輸期間已移除）";
 "stop_sync" = "停止同步";
 "sync_now" = "立即同步";
+
+"syncing_file" = "正在同步: %@";
+"error_source_invalid" = "來源資料夾不存在或無效: %@";
+"error_destination_invalid" = "目的地資料夾不存在或無效: %@";
+"error_rsync_not_found" = "找不到內建的 rsync 同步元件（搜尋路徑: %@）。";
+"error_sync_exit_code" = "同步失敗，結束代碼 %d。";
+"error_sync_partial_transfer" = "部分同步失敗：部分檔案因錯誤（例如權限不足）而無法傳輸。";
+"error_launch_rsync" = "無法啟動 rsync: %@";
+"error_database_init_title" = "無法開啟同步資料庫";
+"error_database_init_message" = "FileSync 無法初始化本機資料庫（%@）。您可以結束應用程式，或以暫時記憶體模式繼續使用（結束後將不會保留變更）。";
+"quit_app" = "結束";
+"continue_in_memory" = "以暫時模式繼續";
 
 "menu_run_sync" = "立即同步";
 "menu_toggle_enable" = "啟用任務";
@@ -90,6 +98,7 @@
 "tab_about_app" = "本應用";
 "tab_about_components" = "組件";
 "copy_history_help" = "複製此歷史資訊至剪貼簿";
+"copy_error_details" = "複製錯誤訊息";
 "refresh_volumes_tooltip" = "重新整理外置空間列表";
 "more_options" = "更多選項";
 "launch_at_login" = "登入後自動啟動";
@@ -102,5 +111,3 @@
 "theme_light" = "淺色模式";
 "theme_dark" = "深色模式";
 "privacy_policy" = "隱私權政策";
-
-

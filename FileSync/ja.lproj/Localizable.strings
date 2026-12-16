@@ -8,11 +8,15 @@
 "history" = "履歴";
 "search_placeholder" = "タスクを検索...";
 "search_tasks" = "タスクを検索";
+"search_history_placeholder" = "履歴を検索...";
 "no_tasks" = "同期タスクがありません";
 "no_matching_tasks" = "該当するタスクが見つかりません";
+"no_history" = "同期履歴がまだありません";
+"no_matching_history" = "該当する履歴が見つかりません";
 "add_sync_task" = "同期タスクを追加";
 "edit_sync_task" = "同期タスクを編集";
 "save" = "保存";
+"done" = "完了";
 "cancel" = "キャンセル";
 "task_name" = "タスク名";
 "task_name_placeholder" = "例：ドキュメント同期";
@@ -24,27 +28,23 @@
 "run_all_syncs" = "すべて同期";
 "pause_all_syncs" = "すべて一時停止";
 "preferences" = "環境設定...";
-"check_for_updates" = "アップデートを確認...";
 "about_file_sync" = "FileSyncについて";
 "quit_file_sync" = "FileSyncを終了";
 "version" = "バージョン";
 "detected_volumes" = "ボリューム";
 "select_volume_placeholder" = "検出されたボリュームを選択...";
-"set_as_source" = "同期元に設定";
-"set_as_destination" = "同期先に設定";
 "trigger_type" = "トリガーオプション";
 "trigger_manual" = "手動のみ";
 "trigger_device" = "デバイスの接続/切断（接続後にリアルタイム監視）";
+"trigger_device_short" = "デバイス";
 "trigger_realtime" = "リアルタイム監視";
 "trigger_schedule" = "スケジュール同期";
 "trigger_frequency" = "同期頻度";
 "trigger_device_error" = "同期元または同期先フォルダが選択されたボリューム内にある必要があります。";
-"tab_trigger_settings" = "トリガーオプション";
-"tab_path_settings" = "パス設定";
-"custom_minutes" = "カスタム (分)";
 "minutes_format" = "%d 分";
 "hours_format" = "%d 時間";
 "incremental_sync" = "増量同期 (同期先の追加ファイルを削除しない)";
+"non_incremental_warning" = "注意：同期元にない同期先の余分なファイルは削除されます。";
 
 "status_idle" = "待機中";
 "status_syncing" = "同期中";
@@ -52,16 +52,27 @@
 "status_error" = "エラー";
 "status_pending" = "待機中（キュー）";
 "status_disabled" = "無効";
+"status_stopped" = "停止";
 "status_message_syncing" = "%d 個のタスクを同期中...";
 "status_message_errors" = "%d 個のタスクでエラーが発生しました";
 "status_message_all_synced" = "すべてのフォルダが同期されています";
 "preparing_sync" = "準備中...";
-"copying_files" = "ファイルをコピー中 (%d%%)...";
-"deleting_extra_files" = "余分なファイルを削除中...";
 "sync_completed" = "同期が完了しました";
-"sync_failed" = "同期に失敗しました。権限を確認してください";
+"sync_completed_vanished_files" = "同期完了（転送中に一部のソースファイルが消失しました）";
 "stop_sync" = "同期を停止";
 "sync_now" = "今すぐ同期";
+
+"syncing_file" = "同期中: %@";
+"error_source_invalid" = "同期元フォルダが存在しないか無効です: %@";
+"error_destination_invalid" = "同期先フォルダが存在しないか無効です: %@";
+"error_rsync_not_found" = "同梱されている rsync ヘルパーが見つかりません（検索パス: %@）。";
+"error_sync_exit_code" = "同期に失敗しました（終了コード %d）。";
+"error_sync_partial_transfer" = "部分的な同期エラー：アクセス権などのエラーにより一部のファイルを転送できませんでした。";
+"error_launch_rsync" = "rsync の起動に失敗しました: %@";
+"error_database_init_title" = "同期データベースを開けません";
+"error_database_init_message" = "FileSync は永続ストアを初期化できませんでした（%@）。アプリを終了するか、一時的なメモリモードで続行できます（終了後に変更は保存されません）。";
+"quit_app" = "終了";
+"continue_in_memory" = "一時モードで続行";
 
 "menu_run_sync" = "今すぐ同期";
 "menu_toggle_enable" = "タスクを有効化";
@@ -87,6 +98,7 @@
 "tab_about_app" = "このアプリ";
 "tab_about_components" = "コンポーネント";
 "copy_history_help" = "この履歴情報をクリップボードにコピー";
+"copy_error_details" = "エラー詳細をコピー";
 "refresh_volumes_tooltip" = "検出されたボリュームリストを更新";
 "more_options" = "その他のオプション";
 "launch_at_login" = "ログイン時に自動起動";
@@ -99,4 +111,3 @@
 "theme_light" = "ライト";
 "theme_dark" = "ダーク";
 "privacy_policy" = "プライバシーポリシー";
-

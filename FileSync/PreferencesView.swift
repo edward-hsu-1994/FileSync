@@ -13,17 +13,6 @@ struct PreferencesView: View {
     @StateObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @AppStorage("AppAppearance") private var appAppearance: String = "system"
 
-    private var preferredColorScheme: ColorScheme? {
-        switch appAppearance {
-        case "light":
-            return .light
-        case "dark":
-            return .dark
-        default:
-            return nil
-        }
-    }
-
     var body: some View {
         VStack(spacing: 16) {
             Text(L10n.preferences)
@@ -78,7 +67,7 @@ struct PreferencesView: View {
 
             HStack {
                 Spacer()
-                Button(L10n.save) {
+                Button(L10n.done) {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -88,6 +77,6 @@ struct PreferencesView: View {
         .padding(.vertical, 16)
         .frame(width: 320, height: 240)
         .background(VisualEffectView())
-        .preferredColorScheme(preferredColorScheme)
+        .applyAppAppearance()
     }
 }
