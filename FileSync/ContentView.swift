@@ -43,6 +43,19 @@ struct ContentView: View {
         }
     }
 
+    private var footerStatusColor: Color {
+        if syncCoordinator.syncingCount > 0 {
+            return .blue
+        }
+        if tasks.contains(where: { $0.lastRunStatus == .error }) {
+            return .red
+        }
+        return .green
+    }
+
+    private var isPresentingAnySheet: Bool {
+        showingAddTask || editingTask != nil || appUIState.showingPreferences
+    }
     private var footerStatusMessage: String {
         let syncingCount = syncCoordinator.syncingCount
         if syncingCount > 0 {
@@ -195,6 +208,7 @@ struct ContentView: View {
                             .foregroundColor(isSearching ? .primary : .primary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
+                    .help(L10n.searchTasks)
                 }
                 .padding(.horizontal, 16)
 
@@ -204,7 +218,7 @@ struct ContentView: View {
                             .foregroundColor(.primary.opacity(0.4))
                             .font(.system(size: 12))
 
-                        TextField(L10n.searchPlaceholder, text: $searchText)
+                        TextField(selectedTab == 0 ? L10n.searchPlaceholder : L10n.searchHistoryPlaceholder, text: $searchText)
                             .textFieldStyle(.plain)
                             .foregroundColor(.primary)
                             .font(.system(size: 12))
@@ -282,7 +296,7 @@ struct ContentView: View {
                     }
                 } else {
                     // History Tab
-                    HistoryListView(tasks: tasks)
+                    HistoryListView(tasks: tasks, searchText: searchText)
                 }
             }
 
@@ -292,7 +306,7 @@ struct ContentView: View {
             // Footer status bar
             HStack {
                 Circle()
-                    .fill(syncCoordinator.syncingCount > 0 ? Color.blue : Color.green)
+                    .fill(footerStatusColor)
                     .frame(width: 6, height: 6)
 
                 Text(footerStatusMessage)
@@ -344,6 +358,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $uiState.showingPreferences) {
             PreferencesView()
+        }
+        .onChange(of: isPresentingAnySheet, initial: true) { _, presenting in
+            appUIState.isPresentingSheet = presenting
         }
         .onChange(of: appUIState.dismissToken) { _, _ in
             showingAddTask = false

@@ -67,6 +67,20 @@ enum SyncPresentationHelpers {
         return formatter
     }()
 
+    private static let historyTimeOnlyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let historyShortDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     static func statusGradient(for status: SyncRunStatus) -> LinearGradient {
         switch status {
         case .syncing:
@@ -142,6 +156,26 @@ enum SyncPresentationHelpers {
         case .manual:
             return L10n.triggerManual
         }
+    }
+
+    static func shortTriggerBadgeText(for type: SyncTriggerType) -> String {
+        switch type {
+        case .device:
+            return L10n.triggerDeviceShort
+        case .realtime, .interval, .manual:
+            return triggerTypeBadgeText(for: type)
+        }
+    }
+
+    static func formatHistoryDisplayDate(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return historyTimeOnlyFormatter.string(from: date)
+        }
+        return historyShortDateTimeFormatter.string(from: date)
+    }
+
+    static func formatHistoryTooltipDate(_ date: Date) -> String {
+        historyDateFormatter.string(from: date)
     }
 
     static func truncatePath(_ path: String) -> String {

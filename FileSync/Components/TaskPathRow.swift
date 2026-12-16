@@ -22,21 +22,26 @@ struct TaskPathRow: View {
     @State private var copyResetTask: Task<Void, Never>?
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.system(size: 8, weight: .bold))
-                .foregroundColor(.primary.opacity(0.3))
-                .frame(width: 32, alignment: .leading)
+        Button(action: copyPath) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(.primary.opacity(0.3))
+                    .frame(width: 32, alignment: .leading)
 
-            Image(systemName: justCopied ? "checkmark" : icon)
-                .font(.system(size: 9))
-                .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
-                .frame(width: 12, alignment: .center)
+                Image(systemName: justCopied ? "checkmark" : icon)
+                    .font(.system(size: 9))
+                    .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
+                    .frame(width: 12, alignment: .center)
 
-            Text(justCopied ? L10n.copied : truncatedPath)
-                .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
+                Text(justCopied ? L10n.copied : truncatedPath)
+                    .foregroundColor(justCopied ? .green : (isHovered ? .primary.opacity(0.9) : .primary.opacity(0.5)))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
         .help(justCopied ? L10n.copied : path)
         .onHover { hovering in
             isHovered = hovering
@@ -60,23 +65,24 @@ struct TaskPathRow: View {
                 isCursorPushed = false
             }
         }
-        .onTapGesture {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(path, forType: .string)
+        .animation(.easeInOut(duration: 0.15), value: isHovered)
+    }
 
-            withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) {
-                justCopied = true
-            }
+    private func copyPath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
 
-            copyResetTask?.cancel()
-            copyResetTask = Task {
-                try? await Task.sleep(for: .seconds(1.2))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    justCopied = false
-                }
+        withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) {
+            justCopied = true
+        }
+
+        copyResetTask?.cancel()
+        copyResetTask = Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                justCopied = false
             }
         }
-        .animation(.easeInOut(duration: 0.15), value: isHovered)
     }
 }

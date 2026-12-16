@@ -15,10 +15,12 @@ import Observation
 @Observable
 final class AppUIState {
     var showingPreferences = false
+    var isPresentingSheet = false
     var dismissToken = UUID()
 
     func dismissSheets() {
         showingPreferences = false
+        isPresentingSheet = false
         dismissToken = UUID()
     }
 }
@@ -72,7 +74,7 @@ final class StatusBarManager: NSObject, NSPopoverDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        // Close popover when application loses focus
+        // Close popover when application loses focus (unless editing a modal sheet)
         resignActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification,
             object: nil,
@@ -82,6 +84,9 @@ final class StatusBarManager: NSObject, NSPopoverDelegate {
                 self?.applicationDidResignActive()
             }
         }
+
+        observeSyncState()
+        observeSheetState()
     }
 
     isolated deinit {
@@ -90,7 +95,42 @@ final class StatusBarManager: NSObject, NSPopoverDelegate {
         }
     }
 
+    private func observeSyncState() {
+        updateStatusButtonAppearance()
+        withObservationTracking {
+            _ = syncCoordinator.syncingCount
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeSyncState()
+            }
+        }
+    }
+
+    private func observeSheetState() {
+        popover.behavior = appUIState.isPresentingSheet ? .applicationDefined : .transient
+        withObservationTracking {
+            _ = appUIState.isPresentingSheet
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeSheetState()
+            }
+        }
+    }
+
+    private func updateStatusButtonAppearance() {
+        guard let button = statusItem.button else { return }
+        let syncingCount = syncCoordinator.syncingCount
+        if syncingCount > 0 {
+            button.toolTip = String(format: L10n.statusMessageSyncing, syncingCount)
+            button.contentTintColor = .systemBlue
+        } else {
+            button.toolTip = L10n.appName
+            button.contentTintColor = nil
+        }
+    }
+
     func applicationDidResignActive() {
+        guard !appUIState.isPresentingSheet else { return }
         if popover.isShown {
             popover.performClose(nil)
         }

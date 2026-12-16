@@ -7,11 +7,16 @@
 "sync_tasks" = "Sync Tasks";
 "history" = "History";
 "search_placeholder" = "Search tasks...";
+"search_tasks" = "Search Tasks";
+"search_history_placeholder" = "Search history...";
 "no_tasks" = "No sync tasks yet";
 "no_matching_tasks" = "No matching tasks found";
+"no_history" = "No sync history yet";
+"no_matching_history" = "No matching history found";
 "add_sync_task" = "Add Sync Task";
 "edit_sync_task" = "Edit Sync Task";
 "save" = "Save";
+"done" = "Done";
 "cancel" = "Cancel";
 "task_name" = "Task Name";
 "task_name_placeholder" = "e.g., Documents Sync";
@@ -31,6 +36,7 @@
 "trigger_type" = "Trigger Option";
 "trigger_manual" = "Manual Only";
 "trigger_device" = "Device Mount/Unmount (With Real-time Monitoring)";
+"trigger_device_short" = "Device";
 "trigger_realtime" = "Real-time Monitoring";
 "trigger_schedule" = "Scheduled Sync";
 "trigger_frequency" = "Sync Frequency";
@@ -38,6 +44,7 @@
 "minutes_format" = "%d minutes";
 "hours_format" = "%d hours";
 "incremental_sync" = "Incremental Sync (Do not delete destination files)";
+"non_incremental_warning" = "Warning: Extra files in destination not present in source will be deleted.";
 
 "status_idle" = "Idle";
 "status_syncing" = "Syncing";
@@ -89,6 +96,7 @@
 "tab_about_app" = "This App";
 "tab_about_components" = "Components";
 "copy_history_help" = "Copy this history info to clipboard";
+"copy_error_details" = "Copy Error Details";
 "refresh_volumes_tooltip" = "Refresh detected volumes list";
 "more_options" = "More options";
 "launch_at_login" = "Launch at login";

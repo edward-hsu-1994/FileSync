@@ -169,6 +169,7 @@ struct AboutView: View {
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundColor(.primary.opacity(0.7))
                                 .lineSpacing(3)
+                                .textSelection(.enabled)
                         }
                         .padding(12)
                     }
@@ -242,6 +243,7 @@ struct AboutView: View {
                                         .font(.system(size: 10, design: .monospaced))
                                         .foregroundColor(.primary.opacity(0.7))
                                         .lineSpacing(3)
+                                .textSelection(.enabled)
                                 }
                                 .padding(12)
                             }

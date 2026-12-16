@@ -7,11 +7,16 @@
 "sync_tasks" = "同期タスク";
 "history" = "履歴";
 "search_placeholder" = "タスクを検索...";
+"search_tasks" = "タスクを検索";
+"search_history_placeholder" = "履歴を検索...";
 "no_tasks" = "同期タスクがありません";
 "no_matching_tasks" = "該当するタスクが見つかりません";
+"no_history" = "同期履歴がまだありません";
+"no_matching_history" = "該当する履歴が見つかりません";
 "add_sync_task" = "同期タスクを追加";
 "edit_sync_task" = "同期タスクを編集";
 "save" = "保存";
+"done" = "完了";
 "cancel" = "キャンセル";
 "task_name" = "タスク名";
 "task_name_placeholder" = "例：ドキュメント同期";
@@ -31,6 +36,7 @@
 "trigger_type" = "トリガーオプション";
 "trigger_manual" = "手動のみ";
 "trigger_device" = "デバイスの接続/切断（接続後にリアルタイム監視）";
+"trigger_device_short" = "デバイス";
 "trigger_realtime" = "リアルタイム監視";
 "trigger_schedule" = "スケジュール同期";
 "trigger_frequency" = "同期頻度";
@@ -38,6 +44,7 @@
 "minutes_format" = "%d 分";
 "hours_format" = "%d 時間";
 "incremental_sync" = "増量同期 (同期先の追加ファイルを削除しない)";
+"non_incremental_warning" = "注意：同期元にない同期先の余分なファイルは削除されます。";
 
 "status_idle" = "待機中";
 "status_syncing" = "同期中";
@@ -89,6 +96,7 @@
 "tab_about_app" = "このアプリ";
 "tab_about_components" = "コンポーネント";
 "copy_history_help" = "この履歴情報をクリップボードにコピー";
+"copy_error_details" = "エラー詳細をコピー";
 "refresh_volumes_tooltip" = "検出されたボリュームリストを更新";
 "more_options" = "その他のオプション";
 "launch_at_login" = "ログイン時に自動起動";

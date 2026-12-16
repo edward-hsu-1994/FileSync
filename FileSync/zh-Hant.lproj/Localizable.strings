@@ -7,11 +7,16 @@
 "sync_tasks" = "同步任務";
 "history" = "歷史紀錄";
 "search_placeholder" = "搜尋任務...";
+"search_tasks" = "搜尋任務";
+"search_history_placeholder" = "搜尋歷史紀錄...";
 "no_tasks" = "尚無同步任務";
 "no_matching_tasks" = "找不到符合的任務";
+"no_history" = "尚無同步紀錄";
+"no_matching_history" = "找不到符合的歷史紀錄";
 "add_sync_task" = "新增同步任務";
 "edit_sync_task" = "編輯同步任務";
 "save" = "儲存";
+"done" = "完成";
 "cancel" = "取消";
 "task_name" = "任務名稱";
 "task_name_placeholder" = "例如: 我的文件同步";
@@ -31,6 +36,7 @@
 "trigger_type" = "觸發選項";
 "trigger_manual" = "僅手動觸發";
 "trigger_device" = "裝置插拔觸發（觸發後即時監控異動）";
+"trigger_device_short" = "外置裝置";
 "trigger_realtime" = "即時監控異動";
 "trigger_schedule" = "定時同步";
 "trigger_frequency" = "同步頻率";
@@ -38,6 +44,7 @@
 "minutes_format" = "%d 分鐘";
 "hours_format" = "%d 小時";
 "incremental_sync" = "增量同步 (不刪除目的地額外檔案)";
+"non_incremental_warning" = "注意：目的地中來源不存在的多餘檔案將會被刪除。";
 
 "status_idle" = "待命";
 "status_syncing" = "同步中";
@@ -89,6 +96,7 @@
 "tab_about_app" = "本應用";
 "tab_about_components" = "組件";
 "copy_history_help" = "複製此歷史資訊至剪貼簿";
+"copy_error_details" = "複製錯誤訊息";
 "refresh_volumes_tooltip" = "重新整理外置空間列表";
 "more_options" = "更多選項";
 "launch_at_login" = "登入後自動啟動";

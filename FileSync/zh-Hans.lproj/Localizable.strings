@@ -7,11 +7,16 @@
 "sync_tasks" = "同步任务";
 "history" = "历史记录";
 "search_placeholder" = "搜索任务...";
+"search_tasks" = "搜索任务";
+"search_history_placeholder" = "搜索历史记录...";
 "no_tasks" = "暂无同步任务";
 "no_matching_tasks" = "找不到符合的任务";
+"no_history" = "暂无同步记录";
+"no_matching_history" = "找不到符合的历史记录";
 "add_sync_task" = "新增同步任务";
 "edit_sync_task" = "编辑同步任务";
 "save" = "保存";
+"done" = "完成";
 "cancel" = "取消";
 "task_name" = "任务名称";
 "task_name_placeholder" = "例如: 我的文件同步";
@@ -31,6 +36,7 @@
 "trigger_type" = "触发选项";
 "trigger_manual" = "仅手动触发";
 "trigger_device" = "设备插拔触发（触发后实时监控异动）";
+"trigger_device_short" = "外部设备";
 "trigger_realtime" = "实时监控异动";
 "trigger_schedule" = "定时同步";
 "trigger_frequency" = "同步频率";
@@ -38,6 +44,7 @@
 "minutes_format" = "%d 分钟";
 "hours_format" = "%d 小时";
 "incremental_sync" = "增量同步 (不删除目的地额外文件)";
+"non_incremental_warning" = "注意：目的地中来源不存在的多余文件将会被删除。";
 
 "status_idle" = "待命";
 "status_syncing" = "同步中";
@@ -89,6 +96,7 @@
 "tab_about_app" = "本应用";
 "tab_about_components" = "组件";
 "copy_history_help" = "复制此历史信息至剪贴板";
+"copy_error_details" = "复制错误信息";
 "refresh_volumes_tooltip" = "刷新外部空间列表";
 "more_options" = "更多选项";
 "launch_at_login" = "登录后自动启动";

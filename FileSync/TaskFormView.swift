@@ -135,7 +135,8 @@ struct TaskFormView: View {
                 .foregroundColor(.primary)
                 .padding(.top, 12)
 
-            VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
                 // 1. Task Name
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.taskName)
@@ -316,9 +317,18 @@ struct TaskFormView: View {
                 }
 
                 // 5. Incremental Sync Checkbox
-                Toggle(L10n.incrementalSync, isOn: $isIncremental)
-                    .toggleStyle(.checkbox)
-                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(L10n.incrementalSync, isOn: $isIncremental)
+                        .toggleStyle(.checkbox)
+
+                    if !isIncremental {
+                        Text(L10n.nonIncrementalWarning)
+                            .font(.system(size: 9))
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, 4)
 
                 // 6. Enable Status Toggle
                 Toggle(L10n.taskEnabled, isOn: $isEnabled)
@@ -326,6 +336,7 @@ struct TaskFormView: View {
                     .padding(.top, 4)
             }
             .padding(.horizontal, 16)
+            }
 
             Spacer()
 
@@ -371,7 +382,7 @@ struct TaskFormView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
-        .frame(width: 420, height: triggerType == .device || triggerType == .interval ? 430 : 380)
+        .frame(width: 420, height: triggerType == .device || triggerType == .interval ? 460 : 410)
         .background(VisualEffectView())
         .applyAppAppearance()
         .onAppear {

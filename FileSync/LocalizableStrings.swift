@@ -47,11 +47,16 @@ nonisolated struct L10n: Sendable {
     static var syncTasks: String { localized("sync_tasks") }
     static var history: String { localized("history") }
     static var searchPlaceholder: String { localized("search_placeholder") }
+    static var searchTasks: String { localized("search_tasks") }
+    static var searchHistoryPlaceholder: String { localized("search_history_placeholder") }
     static var noTasks: String { localized("no_tasks") }
     static var noMatchingTasks: String { localized("no_matching_tasks") }
+    static var noHistory: String { localized("no_history") }
+    static var noMatchingHistory: String { localized("no_matching_history") }
     static var addSyncTask: String { localized("add_sync_task") }
     static var editSyncTask: String { localized("edit_sync_task") }
     static var save: String { localized("save") }
+    static var done: String { localized("done") }
     static var cancel: String { localized("cancel") }
     static var taskName: String { localized("task_name") }
     static var taskNamePlaceholder: String { localized("task_name_placeholder") }
@@ -71,6 +76,7 @@ nonisolated struct L10n: Sendable {
     static var triggerType: String { localized("trigger_type") }
     static var triggerManual: String { localized("trigger_manual") }
     static var triggerDevice: String { localized("trigger_device") }
+    static var triggerDeviceShort: String { localized("trigger_device_short") }
     static var triggerRealtime: String { localized("trigger_realtime") }
     static var triggerSchedule: String { localized("trigger_schedule") }
     static var triggerFrequency: String { localized("trigger_frequency") }
@@ -78,6 +84,7 @@ nonisolated struct L10n: Sendable {
     static var minutesFormat: String { localized("minutes_format") }
     static var hoursFormat: String { localized("hours_format") }
     static var incrementalSync: String { localized("incremental_sync") }
+    static var nonIncrementalWarning: String { localized("non_incremental_warning") }
     static var settings: String { localized("settings") }
     static var taskEnabled: String { localized("task_enabled") }
     static var pathSameError: String { localized("path_same_error") }
@@ -156,6 +163,7 @@ nonisolated struct L10n: Sendable {
     static var tabAboutApp: String { localized("tab_about_app") }
     static var tabAboutComponents: String { localized("tab_about_components") }
     static var copyHistoryHelp: String { localized("copy_history_help") }
+    static var copyErrorDetails: String { localized("copy_error_details") }
     static var refreshVolumesTooltip: String { localized("refresh_volumes_tooltip") }
     static var moreOptions: String { localized("more_options") }
     static var launchAtLogin: String { localized("launch_at_login") }

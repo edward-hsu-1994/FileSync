@@ -18,6 +18,7 @@ struct HistoryListView: View {
     }
 
     let tasks: [SyncTaskDataModel]
+    var searchText: String = ""
 
     @State private var historyItems: [HistoryItem] = []
 
@@ -25,15 +26,24 @@ struct HistoryListView: View {
         tasks.map { TaskHistoryFingerprint(id: $0.id, name: $0.name, runsData: $0.runsData) }
     }
 
+    private var filteredHistoryItems: [HistoryItem] {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return historyItems }
+        return historyItems.filter { item in
+            item.taskName.localizedCaseInsensitiveContains(trimmed) ||
+            (item.message?.localizedCaseInsensitiveContains(trimmed) ?? false)
+        }
+    }
+
     var body: some View {
         Group {
-            if historyItems.isEmpty {
+            if filteredHistoryItems.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
                     Image(systemName: "clock")
                         .font(.system(size: 40))
                         .foregroundColor(.primary.opacity(0.2))
-                    Text(L10n.noTasks)
+                    Text(historyItems.isEmpty ? L10n.noHistory : L10n.noMatchingHistory)
                         .font(.system(size: 13))
                         .foregroundColor(.primary.opacity(0.4))
                     Spacer()
@@ -46,7 +56,7 @@ struct HistoryListView: View {
                             .foregroundColor(.primary.opacity(0.4))
                             .padding(.horizontal, 4)
 
-                        ForEach(historyItems) { item in
+                        ForEach(filteredHistoryItems) { item in
                             HStack(spacing: 12) {
                                 Circle()
                                     .fill(SyncPresentationHelpers.statusColor(for: item.status))
@@ -56,6 +66,7 @@ struct HistoryListView: View {
                                     Text(item.taskName)
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundColor(.primary)
+                                        .lineLimit(1)
 
                                     Text(item.message ?? SyncPresentationHelpers.statusLabelText(for: item.status))
                                         .font(.system(size: 10))
@@ -66,22 +77,12 @@ struct HistoryListView: View {
                                 Spacer()
 
                                 HStack(spacing: 8) {
-                                    Text(item.time, style: .time)
+                                    Text(SyncPresentationHelpers.formatHistoryDisplayDate(item.time))
                                         .font(.system(size: 10))
                                         .foregroundColor(.primary.opacity(0.4))
+                                        .help(SyncPresentationHelpers.formatHistoryTooltipDate(item.time))
 
-                                    HoverIconButton(
-                                        systemImage: "doc.on.doc",
-                                        iconFontSize: 9,
-                                        buttonSize: 18,
-                                        baseColor: .primary.opacity(0.4),
-                                        hoverColor: .primary,
-                                        baseBackgroundColor: .primary.opacity(0.04),
-                                        hoverBackgroundColor: .primary.opacity(0.12),
-                                        baseBorderColor: .primary.opacity(0.08),
-                                        hoverBorderColor: .primary.opacity(0.2),
-                                        tooltip: L10n.copyHistoryHelp
-                                    ) {
+                                    CopyHistoryRowButton {
                                         copyToClipboard(item)
                                     }
                                 }
@@ -120,5 +121,44 @@ struct HistoryListView: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(copyText, forType: .string)
+    }
+}
+
+private struct CopyHistoryRowButton: View {
+    let action: () -> Void
+
+    @State private var justCopied = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        HoverIconButton(
+            systemImage: justCopied ? "checkmark" : "doc.on.doc",
+            iconFontSize: 9,
+            buttonSize: 18,
+            baseColor: justCopied ? .green : .primary.opacity(0.4),
+            hoverColor: justCopied ? .green : .primary,
+            baseBackgroundColor: .primary.opacity(0.04),
+            hoverBackgroundColor: .primary.opacity(0.12),
+            baseBorderColor: .primary.opacity(0.08),
+            hoverBorderColor: .primary.opacity(0.2),
+            tooltip: justCopied ? L10n.copied : L10n.copyHistoryHelp
+        ) {
+            action()
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) {
+                justCopied = true
+            }
+            resetTask?.cancel()
+            resetTask = Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    justCopied = false
+                }
+            }
+        }
+        .onDisappear {
+            resetTask?.cancel()
+            resetTask = nil
+        }
     }
 }

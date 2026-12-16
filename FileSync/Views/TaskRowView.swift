@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 /// Renders a single synchronization task card using lightweight summary fields
 /// overlaid with live `SyncCoordinator.ActiveSyncStatus` without decoding `runsData`.
@@ -24,6 +25,7 @@ struct TaskRowView: View {
     @State private var showingDeleteConfirm = false
     @State private var isHoveringConfirmDelete = false
     @State private var isHoveringCancelDelete = false
+    @State private var isErrorExpanded = false
 
     private var effectiveStatus: SyncRunStatus {
         activeStatus?.status ?? dataModel.lastRunStatus
@@ -70,16 +72,20 @@ struct TaskRowView: View {
                 Text(dataModel.name)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
                 // Badges (Trigger and Status)
                 HStack(spacing: 6) {
-                    Text(SyncPresentationHelpers.triggerTypeBadgeText(for: dataModel.triggerType))
+                    Text(SyncPresentationHelpers.shortTriggerBadgeText(for: dataModel.triggerType))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.blue.opacity(0.8))
+                        .lineLimit(1)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(Color.blue.opacity(0.15))
                         .cornerRadius(3)
+                        .help(SyncPresentationHelpers.triggerTypeBadgeText(for: dataModel.triggerType))
 
                     if !dataModel.isEnabled {
                         Text(L10n.statusDisabled)
@@ -112,10 +118,18 @@ struct TaskRowView: View {
                 // Status message or Sync progress
                 if effectiveStatus == .syncing {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(effectiveMessage ?? L10n.statusSyncing)
-                            .font(.system(size: 10))
-                            .foregroundColor(.blue)
-                            .lineLimit(3)
+                        HStack(spacing: 6) {
+                            Text(effectiveMessage ?? L10n.statusSyncing)
+                                .font(.system(size: 10))
+                                .foregroundColor(.blue)
+                                .lineLimit(2)
+
+                            Spacer()
+
+                            Text("\(Int((effectiveProgress * 100).rounded()))%")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundColor(.blue.opacity(0.85))
+                        }
 
                         GeometryReader { geometry in
                             ZStack(alignment: .leading) {
@@ -125,7 +139,8 @@ struct TaskRowView: View {
 
                                 RoundedRectangle(cornerRadius: 1)
                                     .fill(Color.blue)
-                                    .frame(width: geometry.size.width * CGFloat(effectiveProgress), height: 3)
+                                    .frame(width: geometry.size.width * CGFloat(max(0, min(1, effectiveProgress))), height: 3)
+                                    .animation(.easeOut(duration: 0.2), value: effectiveProgress)
                             }
                         }
                         .frame(height: 3)
@@ -134,7 +149,14 @@ struct TaskRowView: View {
                 } else {
                     HStack(spacing: 4) {
                         Text(effectiveMessage ?? SyncPresentationHelpers.statusLabelText(for: effectiveStatus))
-                            .lineLimit(3)
+                            .lineLimit(effectiveStatus == .error && isErrorExpanded ? nil : 3)
+                            .onTapGesture {
+                                if effectiveStatus == .error {
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        isErrorExpanded.toggle()
+                                    }
+                                }
+                            }
                         if let lastSynced = dataModel.lastSyncedTime {
                             Text("•")
                             Text("\(lastSynced, style: .relative)\(L10n.agoSuffix)")
@@ -235,40 +257,7 @@ struct TaskRowView: View {
 
                     // Context Menu Option Button (Three dots)
                     Menu {
-                        Button(L10n.menuRunSync) {
-                            onStartSync()
-                        }
-                        .disabled(!dataModel.isEnabled || effectiveStatus == .syncing)
-
-                        Button(dataModel.isEnabled ? L10n.menuToggleDisable : L10n.menuToggleEnable) {
-                            onToggleEnabled()
-                        }
-
-                        Divider()
-
-                        Button(L10n.menuOpenSource) {
-                            SyncPresentationHelpers.openInFinder(
-                                path: dataModel.sourcePath,
-                                bookmark: dataModel.sourceBookmark
-                            )
-                        }
-                        Button(L10n.menuOpenDestination) {
-                            SyncPresentationHelpers.openInFinder(
-                                path: dataModel.destinationPath,
-                                bookmark: dataModel.destinationBookmark
-                            )
-                        }
-
-                        Divider()
-
-                        Button(L10n.menuEdit) {
-                            onEdit()
-                        }
-                        Button(L10n.menuDelete, role: .destructive) {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                showingDeleteConfirm = true
-                            }
-                        }
+                        taskContextMenuItems
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 10))
@@ -309,6 +298,55 @@ struct TaskRowView: View {
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) {
                 isHovering = hovering
+            }
+        }
+        .contextMenu {
+            taskContextMenuItems
+        }
+    }
+
+    @ViewBuilder
+    private var taskContextMenuItems: some View {
+        Button(L10n.menuRunSync) {
+            onStartSync()
+        }
+        .disabled(!dataModel.isEnabled || effectiveStatus == .syncing)
+
+        Button(dataModel.isEnabled ? L10n.menuToggleDisable : L10n.menuToggleEnable) {
+            onToggleEnabled()
+        }
+
+        if effectiveStatus == .error, let message = effectiveMessage, !message.isEmpty {
+            Button(L10n.copyErrorDetails) {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(message, forType: .string)
+            }
+        }
+
+        Divider()
+
+        Button(L10n.menuOpenSource) {
+            SyncPresentationHelpers.openInFinder(
+                path: dataModel.sourcePath,
+                bookmark: dataModel.sourceBookmark
+            )
+        }
+        Button(L10n.menuOpenDestination) {
+            SyncPresentationHelpers.openInFinder(
+                path: dataModel.destinationPath,
+                bookmark: dataModel.destinationBookmark
+            )
+        }
+
+        Divider()
+
+        Button(L10n.menuEdit) {
+            onEdit()
+        }
+        Button(L10n.menuDelete, role: .destructive) {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                showingDeleteConfirm = true
             }
         }
     }

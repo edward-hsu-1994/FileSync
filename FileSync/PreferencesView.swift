@@ -67,7 +67,7 @@ struct PreferencesView: View {
 
             HStack {
                 Spacer()
-                Button(L10n.save) {
+                Button(L10n.done) {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
