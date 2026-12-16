@@ -48,6 +48,7 @@ nonisolated enum SyncExecutionEvent: Sendable, Equatable {
 /// Input parameters required to execute a single `rsync` run.
 nonisolated struct SyncExecutionRequest: Sendable {
     let taskId: UUID
+    let runToken: UUID
     let source: SyncTaskPath
     let target: SyncTaskPath
     let isIncremental: Bool
@@ -55,12 +56,14 @@ nonisolated struct SyncExecutionRequest: Sendable {
 
     init(
         taskId: UUID,
+        runToken: UUID = UUID(),
         source: SyncTaskPath,
         target: SyncTaskPath,
         isIncremental: Bool,
         executableURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/rsync")
     ) {
         self.taskId = taskId
+        self.runToken = runToken
         self.source = source
         self.target = target
         self.isIncremental = isIncremental
@@ -71,7 +74,7 @@ nonisolated struct SyncExecutionRequest: Sendable {
 /// Abstraction over `rsync` process execution to allow deterministic mocking in tests.
 nonisolated protocol SyncProcessRunning: Sendable {
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async
-    func cancel(taskId: UUID)
+    func cancel(runToken: UUID)
 }
 
 /// Thread-safe accumulator for `Pipe` stdout/stderr chunks backed by `Synchronization.Mutex`.
@@ -119,7 +122,7 @@ nonisolated final class PipeOutputCollector: Sendable {
 nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
     private struct RunnerState {
         var activeProcesses: [UUID: Process] = [:]
-        var cancelledTaskIds: Set<UUID> = []
+        var cancelledRunTokens: Set<UUID> = []
     }
 
     private let state = Mutex(RunnerState())
@@ -128,7 +131,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
 
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
         // If cancellation arrived before run() started, stop immediately without launching.
-        if consumeCancelled(taskId: request.taskId) {
+        if consumeCancelled(runToken: request.runToken) {
             onEvent(.stopped)
             return
         }
@@ -162,7 +165,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         guard hasValidSourceInput,
               FileManager.default.fileExists(atPath: resolvedSourcePath, isDirectory: &isDirSrc),
               isDirSrc.boolValue else {
-            if consumeCancelled(taskId: request.taskId) {
+            if consumeCancelled(runToken: request.runToken) {
                 onEvent(.stopped)
                 return
             }
@@ -179,7 +182,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         guard hasValidTargetInput,
               FileManager.default.fileExists(atPath: resolvedTargetPath, isDirectory: &isDirDst),
               isDirDst.boolValue else {
-            if consumeCancelled(taskId: request.taskId) {
+            if consumeCancelled(runToken: request.runToken) {
                 onEvent(.stopped)
                 return
             }
@@ -190,7 +193,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
 
         // Verify bundled rsync helper binary exists.
         guard FileManager.default.fileExists(atPath: request.executableURL.path) else {
-            if consumeCancelled(taskId: request.taskId) {
+            if consumeCancelled(runToken: request.runToken) {
                 onEvent(.stopped)
                 return
             }
@@ -252,8 +255,8 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
             outputHandle.readabilityHandler = nil
             errorHandle.readabilityHandler = nil
             state.withLock { state in
-                _ = state.activeProcesses.removeValue(forKey: request.taskId)
-                _ = state.cancelledTaskIds.remove(request.taskId)
+                _ = state.activeProcesses.removeValue(forKey: request.runToken)
+                _ = state.cancelledRunTokens.remove(request.runToken)
             }
         }
 
@@ -274,11 +277,11 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
 
         // Atomically check whether cancel arrived before launch and register process if not cancelled.
         let cancelledBeforeLaunch = state.withLock { state -> Bool in
-            if state.cancelledTaskIds.contains(request.taskId) {
-                state.cancelledTaskIds.remove(request.taskId)
+            if state.cancelledRunTokens.contains(request.runToken) {
+                state.cancelledRunTokens.remove(request.runToken)
                 return true
             }
-            state.activeProcesses[request.taskId] = process
+            state.activeProcesses[request.runToken] = process
             return false
         }
 
@@ -297,9 +300,9 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
             try? outputPipe.fileHandleForWriting.close()
             try? errorPipe.fileHandleForWriting.close()
 
-            // Handle any cancel(taskId:) that raced between process registration and process.run().
+            // Handle any cancel(runToken:) that raced between process registration and process.run().
             let cancelledDuringLaunch = state.withLock { state in
-                state.cancelledTaskIds.contains(request.taskId)
+                state.cancelledRunTokens.contains(request.runToken)
             }
             if cancelledDuringLaunch && process.isRunning {
                 process.terminate()
@@ -337,7 +340,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
                 collector.appendStderr(remainingStderr)
             }
 
-            let wasCancelled = consumeCancelled(taskId: request.taskId)
+            let wasCancelled = consumeCancelled(runToken: request.runToken)
             if wasCancelled {
                 onEvent(.stopped)
             } else if exitStatus == 0 {
@@ -352,7 +355,7 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
             errorHandle.readabilityHandler = nil
             process.terminationHandler = nil
 
-            if consumeCancelled(taskId: request.taskId) {
+            if consumeCancelled(runToken: request.runToken) {
                 onEvent(.stopped)
             } else {
                 onEvent(.failed(.launchFailed(error.localizedDescription)))
@@ -360,10 +363,10 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         }
     }
 
-    func cancel(taskId: UUID) {
+    func cancel(runToken: UUID) {
         let activeProcess = state.withLock { state -> Process? in
-            state.cancelledTaskIds.insert(taskId)
-            return state.activeProcesses.removeValue(forKey: taskId)
+            state.cancelledRunTokens.insert(runToken)
+            return state.activeProcesses.removeValue(forKey: runToken)
         }
 
         if let activeProcess, activeProcess.isRunning {
@@ -371,9 +374,9 @@ nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
         }
     }
 
-    private func consumeCancelled(taskId: UUID) -> Bool {
+    private func consumeCancelled(runToken: UUID) -> Bool {
         state.withLock { state in
-            state.cancelledTaskIds.remove(taskId) != nil
+            state.cancelledRunTokens.remove(runToken) != nil
         }
     }
 

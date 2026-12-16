@@ -18,7 +18,7 @@ private nonisolated final class MockSyncProcessRunner: SyncProcessRunning, Senda
     private struct State {
         var behavior: Behavior
         var startedRequests: [SyncExecutionRequest] = []
-        var cancelledTaskIds: [UUID] = []
+        var cancelledRunTokens: [UUID] = []
         var activeContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
         var eventHandlers: [UUID: @Sendable (SyncExecutionEvent) -> Void] = [:]
     }
@@ -33,8 +33,8 @@ private nonisolated final class MockSyncProcessRunner: SyncProcessRunning, Senda
         state.withLock { $0.startedRequests }
     }
 
-    var cancelledTaskIds: [UUID] {
-        state.withLock { $0.cancelledTaskIds }
+    var cancelledRunTokens: [UUID] {
+        state.withLock { $0.cancelledRunTokens }
     }
 
     func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
@@ -52,23 +52,23 @@ private nonisolated final class MockSyncProcessRunner: SyncProcessRunning, Senda
         case .waitUntilFinished:
             await withCheckedContinuation { continuation in
                 state.withLock { state in
-                    state.eventHandlers[request.taskId] = onEvent
-                    state.activeContinuations[request.taskId] = continuation
+                    state.eventHandlers[request.runToken] = onEvent
+                    state.activeContinuations[request.runToken] = continuation
                 }
             }
         }
     }
 
-    func cancel(taskId: UUID) {
+    func cancel(runToken: UUID) {
         state.withLock { state in
-            state.cancelledTaskIds.append(taskId)
+            state.cancelledRunTokens.append(runToken)
         }
     }
 
-    func finishRun(taskId: UUID, with events: [SyncExecutionEvent]) {
+    func finishRun(runToken: UUID, with events: [SyncExecutionEvent]) {
         let (handler, continuation) = state.withLock { state -> ((@Sendable (SyncExecutionEvent) -> Void)?, CheckedContinuation<Void, Never>?) in
-            let handler = state.eventHandlers.removeValue(forKey: taskId)
-            let continuation = state.activeContinuations.removeValue(forKey: taskId)
+            let handler = state.eventHandlers.removeValue(forKey: runToken)
+            let continuation = state.activeContinuations.removeValue(forKey: runToken)
             return (handler, continuation)
         }
         if let handler {
@@ -77,6 +77,33 @@ private nonisolated final class MockSyncProcessRunner: SyncProcessRunning, Senda
             }
         }
         continuation?.resume()
+    }
+
+    func finishRun(taskId: UUID, with events: [SyncExecutionEvent]) {
+        let runToken = state.withLock { state in
+            state.startedRequests.last(where: { $0.taskId == taskId && state.activeContinuations[$0.runToken] != nil })?.runToken
+        }
+        if let runToken {
+            finishRun(runToken: runToken, with: events)
+        }
+    }
+}
+
+private nonisolated final class RecordingRsyncProcessRunner: SyncProcessRunning, Sendable {
+    private let underlying = RsyncProcessRunner()
+    private let recordedRequests = Mutex<[SyncExecutionRequest]>([])
+
+    var startedRequests: [SyncExecutionRequest] {
+        recordedRequests.withLock { $0 }
+    }
+
+    func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
+        recordedRequests.withLock { $0.append(request) }
+        await underlying.run(request: request, onEvent: onEvent)
+    }
+
+    func cancel(runToken: UUID) {
+        underlying.cancel(runToken: runToken)
     }
 }
 
@@ -202,17 +229,18 @@ struct SyncCoordinatorTests {
         coordinator.startSync(taskId: task.id)
         await waitUntil { !runner.startedRequests.isEmpty }
 
+        let startedToken = try #require(runner.startedRequests.first?.runToken)
         coordinator.cancelSync(taskId: task.id)
         #expect(coordinator.activeStatus(for: task.id)?.isCancelling == true)
         #expect(coordinator.activeStatus(for: task.id)?.message == L10n.statusStopped)
-        #expect(runner.cancelledTaskIds == [task.id])
+        #expect(runner.cancelledRunTokens == [startedToken])
 
         // Duplicate start MUST still be blocked while cancelling
         coordinator.startSync(taskId: task.id)
         // Duplicate cancel is also ignored
         coordinator.cancelSync(taskId: task.id)
         #expect(runner.startedRequests.count == 1)
-        #expect(runner.cancelledTaskIds.count == 1)
+        #expect(runner.cancelledRunTokens.count == 1)
 
         // Runner finishes with .stopped
         runner.finishRun(taskId: task.id, with: [.stopped])
@@ -369,5 +397,111 @@ struct SyncCoordinatorTests {
         #expect(runs.count == 1)
         #expect(runs.first?.status == .stopped)
         #expect(runs.first?.message == L10n.statusStopped)
+    }
+
+    private func makeRealRunnerDirectoryFixtures() throws -> (baseURL: URL, srcURL: URL, dstURL: URL) {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncCoordinatorRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+        try "sample".write(to: srcURL.appendingPathComponent("sample.txt"), atomically: true, encoding: .utf8)
+
+        return (baseURL, srcURL, dstURL)
+    }
+
+    @Test
+    func realRunnerSameTurnCancelPersistsStoppedAndAllowsSubsequentRunToSucceed() async throws {
+        let fixtures = try makeRealRunnerDirectoryFixtures()
+        defer { try? FileManager.default.removeItem(at: fixtures.baseURL) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Real Runner Same-Turn Cancel",
+            sourcePath: fixtures.srcURL.path,
+            sourceBookmark: nil,
+            destinationPath: fixtures.dstURL.path,
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .manual,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        let runner = RecordingRsyncProcessRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        // Same-turn startSync + cancelSync cancels via runToken before runner.run() is invoked.
+        coordinator.startSync(taskId: task.id)
+        coordinator.cancelSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(task.lastRunStatus == .stopped)
+        #expect(task.lastRunMessage == L10n.statusStopped)
+        #expect(runner.startedRequests.isEmpty)
+
+        // Next startSync gets a fresh runToken and must run bundled rsync to .success instead of immediately stopping.
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(runner.startedRequests.count == 1)
+        #expect(task.lastRunStatus == .success)
+        #expect(task.lastRunMessage == L10n.syncCompleted)
+        #expect(FileManager.default.fileExists(atPath: fixtures.dstURL.appendingPathComponent("sample.txt").path))
+        let runs = task.decodedRuns()
+        #expect(runs.count == 2)
+        #expect(runs.map(\.status) == [.stopped, .success])
+    }
+
+    @Test
+    func realRunnerPostCompletionCancelRaceDoesNotPreventNextSyncFromSucceeding() async throws {
+        let fixtures = try makeRealRunnerDirectoryFixtures()
+        defer { try? FileManager.default.removeItem(at: fixtures.baseURL) }
+
+        let container = try AppDelegate.makeModelContainer(inMemory: true)
+        let task = SyncTaskDataModel(
+            id: UUID(),
+            name: "Real Runner Post-Completion Cancel",
+            sourcePath: fixtures.srcURL.path,
+            sourceBookmark: nil,
+            destinationPath: fixtures.dstURL.path,
+            destinationBookmark: nil,
+            isEnabled: true,
+            triggerType: .manual,
+            triggerDevicePath: nil,
+            triggerInterval: nil,
+            isIncremental: true
+        )
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+
+        let runner = RecordingRsyncProcessRunner()
+        let coordinator = SyncCoordinator(modelContainer: container, runner: runner)
+
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+        #expect(task.lastRunStatus == .success)
+
+        // Simulate a late cancel(runToken:) arriving after the run has already completed.
+        let completedToken = try #require(runner.startedRequests.first?.runToken)
+        runner.cancel(runToken: completedToken)
+
+        // Subsequent run for the same taskId uses a fresh runToken and completes .success.
+        coordinator.startSync(taskId: task.id)
+        await waitUntil { !coordinator.isSyncing(taskId: task.id) }
+
+        #expect(runner.startedRequests.count == 2)
+        #expect(runner.startedRequests[1].runToken != completedToken)
+        #expect(task.lastRunStatus == .success)
+        #expect(task.lastRunMessage == L10n.syncCompleted)
+        let runs = task.decodedRuns()
+        #expect(runs.count == 2)
+        #expect(runs.map(\.status) == [.success, .success])
     }
 }

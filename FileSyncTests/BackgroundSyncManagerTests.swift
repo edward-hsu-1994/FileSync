@@ -21,7 +21,7 @@ private nonisolated final class RecordingSyncRunner: SyncProcessRunning, Sendabl
         onEvent(.completed)
     }
 
-    func cancel(taskId: UUID) {}
+    func cancel(runToken: UUID) {}
 }
 
 private nonisolated final class MutableAccessibilityBox: Sendable {

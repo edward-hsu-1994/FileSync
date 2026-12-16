@@ -31,8 +31,10 @@ struct RsyncProcessRunnerTests {
 
         let runner = RsyncProcessRunner()
         let taskId = UUID()
+        let firstRunToken = UUID()
         let request = SyncExecutionRequest(
             taskId: taskId,
+            runToken: firstRunToken,
             source: SyncTaskPath(path: fixtures.srcURL.path),
             target: SyncTaskPath(path: fixtures.dstURL.path),
             isIncremental: true,
@@ -48,13 +50,34 @@ struct RsyncProcessRunnerTests {
                 events.withLock { $0.append(event) }
             }
         }
-        runner.cancel(taskId: taskId)
+        runner.cancel(runToken: firstRunToken)
         await runTask.value
 
         let elapsed = clock.now - start
         let recorded = events.withLock { $0 }
         #expect(recorded == [.stopped])
         #expect(elapsed < .seconds(2))
+
+        // Subsequent run for the same taskId with a fresh runToken must complete normally using bundled rsync.
+        let sampleFile = fixtures.srcURL.appendingPathComponent("hello.txt")
+        try "hello".write(to: sampleFile, atomically: true, encoding: .utf8)
+
+        let secondEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: taskId,
+                runToken: UUID(),
+                source: SyncTaskPath(path: fixtures.srcURL.path),
+                target: SyncTaskPath(path: fixtures.dstURL.path),
+                isIncremental: true
+            )
+        ) { event in
+            secondEvents.withLock { $0.append(event) }
+        }
+        let secondRecorded = secondEvents.withLock { $0 }
+        #expect(secondRecorded.last == .completed)
+        #expect(!secondRecorded.contains(.stopped))
+        #expect(FileManager.default.fileExists(atPath: fixtures.dstURL.appendingPathComponent("hello.txt").path))
     }
 
     @Test

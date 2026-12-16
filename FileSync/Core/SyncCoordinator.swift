@@ -108,6 +108,7 @@ final class SyncCoordinator {
         let startTime = Date()
         let request = SyncExecutionRequest(
             taskId: taskId,
+            runToken: runToken,
             source: SyncTaskPath(path: dataModel.sourcePath, bookmark: dataModel.sourceBookmark),
             target: SyncTaskPath(path: dataModel.destinationPath, bookmark: dataModel.destinationBookmark),
             isIncremental: dataModel.isIncremental
@@ -177,7 +178,7 @@ final class SyncCoordinator {
         current.isCancelling = true
         current.message = L10n.statusStopped
         activeStatuses[taskId] = current
-        runner.cancel(taskId: taskId)
+        runner.cancel(runToken: current.runToken)
     }
 
     /// Starts all enabled tasks that are not currently syncing.
