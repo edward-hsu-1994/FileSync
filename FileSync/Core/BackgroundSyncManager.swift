@@ -16,6 +16,7 @@ final class BackgroundSyncManager {
     static let shared = BackgroundSyncManager()
 
     private let settleDelay: Duration
+    private let realtimeThrottleInterval: Duration
     private let accessibilityChecker: @Sendable (String, Data?) -> Bool
 
     private var modelContainer: ModelContainer?
@@ -29,14 +30,18 @@ final class BackgroundSyncManager {
     private var fileWatchers: [UUID: FileWatcher] = [:]
     private var intervalTimers: [UUID: (intervalMinutes: Int, timer: Timer)] = [:]
 
-    // Set to prevent rapid successive triggers of the same task
-    private var lastTriggeredTimes: [UUID: Date] = [:]
+    // Throttling, trailing coalescing, and mid-sync resync state indexed by Task ID
+    private var lastTriggeredTimes: [UUID: ContinuousClock.Instant] = [:]
+    private var trailingSyncTasks: [UUID: Task<Void, Never>] = [:]
+    private var needsResyncTaskIds: Set<UUID> = []
 
     internal init(
         settleDelay: Duration = .seconds(1.5),
+        realtimeThrottleInterval: Duration = .seconds(5),
         accessibilityChecker: @escaping @Sendable (String, Data?) -> Bool = TaskValidation.isDirectoryAccessible
     ) {
         self.settleDelay = settleDelay
+        self.realtimeThrottleInterval = realtimeThrottleInterval
         self.accessibilityChecker = accessibilityChecker
     }
 
@@ -52,6 +57,10 @@ final class BackgroundSyncManager {
         self.syncCoordinator = syncCoordinator
         self.volumeMonitor = volumeMonitor
         self.isStarted = true
+
+        syncCoordinator.onRunFinished = { [weak self] taskId, status in
+            self?.handleSyncFinished(taskId: taskId, status: status)
+        }
 
         // Initial setup
         refreshTasks()
@@ -82,6 +91,12 @@ final class BackgroundSyncManager {
         }
         mountTasks.removeAll()
 
+        for (_, task) in trailingSyncTasks {
+            task.cancel()
+        }
+        trailingSyncTasks.removeAll()
+        needsResyncTaskIds.removeAll()
+
         if let saveObserver {
             NotificationCenter.default.removeObserver(saveObserver)
             self.saveObserver = nil
@@ -89,6 +104,7 @@ final class BackgroundSyncManager {
 
         volumeMonitor?.onVolumeEvent = nil
         volumeMonitor = nil
+        syncCoordinator?.onRunFinished = nil
         syncCoordinator = nil
         modelContainer = nil
 
@@ -226,6 +242,10 @@ final class BackgroundSyncManager {
         for taskId in fileWatchers.keys where !activeWatcherIds.contains(taskId) {
             fileWatchers[taskId]?.stop()
             fileWatchers.removeValue(forKey: taskId)
+            trailingSyncTasks[taskId]?.cancel()
+            trailingSyncTasks.removeValue(forKey: taskId)
+            needsResyncTaskIds.remove(taskId)
+            lastTriggeredTimes.removeValue(forKey: taskId)
         }
     }
 
@@ -237,6 +257,10 @@ final class BackgroundSyncManager {
 
     internal func activeWatcherPath(for taskId: UUID) -> String? {
         fileWatchers[taskId]?.watchedPath
+    }
+
+    internal func simulateFileChange(for taskId: UUID) {
+        triggerSyncWithThrottling(taskId: taskId)
     }
 
     // MARK: - Private Helpers
@@ -296,12 +320,47 @@ final class BackgroundSyncManager {
     }
 
     private func triggerSyncWithThrottling(taskId: UUID) {
-        let now = Date()
-        if let lastTrigger = lastTriggeredTimes[taskId],
-           now.timeIntervalSince(lastTrigger) < 5.0 {
+        guard isStarted, fileWatchers[taskId] != nil else { return }
+
+        if syncCoordinator?.isSyncing(taskId: taskId) == true {
+            needsResyncTaskIds.insert(taskId)
             return
         }
+
+        let now = ContinuousClock.now
+        if let lastTrigger = lastTriggeredTimes[taskId] {
+            let elapsed = now - lastTrigger
+            if elapsed < realtimeThrottleInterval {
+                if trailingSyncTasks[taskId] == nil {
+                    let remaining = realtimeThrottleInterval - elapsed
+                    trailingSyncTasks[taskId] = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: remaining, clock: .continuous)
+                        guard let self else { return }
+                        self.trailingSyncTasks.removeValue(forKey: taskId)
+                        guard !Task.isCancelled, self.isStarted, self.fileWatchers[taskId] != nil else {
+                            return
+                        }
+                        self.triggerSyncWithThrottling(taskId: taskId)
+                    }
+                }
+                return
+            }
+        }
+
+        trailingSyncTasks[taskId]?.cancel()
+        trailingSyncTasks.removeValue(forKey: taskId)
         lastTriggeredTimes[taskId] = now
+        triggerSync(taskId: taskId)
+    }
+
+    private func handleSyncFinished(taskId: UUID, status: SyncRunStatus) {
+        guard needsResyncTaskIds.remove(taskId) != nil else { return }
+        guard status != .stopped else { return }
+        guard isStarted, fileWatchers[taskId] != nil else { return }
+
+        trailingSyncTasks[taskId]?.cancel()
+        trailingSyncTasks.removeValue(forKey: taskId)
+        lastTriggeredTimes[taskId] = ContinuousClock.now
         triggerSync(taskId: taskId)
     }
 }

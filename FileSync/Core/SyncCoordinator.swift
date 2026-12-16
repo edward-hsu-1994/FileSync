@@ -26,6 +26,7 @@ final class SyncCoordinator {
     private let runner: any SyncProcessRunning
 
     private(set) var activeStatuses: [UUID: ActiveSyncStatus] = [:]
+    var onRunFinished: (@MainActor (UUID, SyncRunStatus) -> Void)?
 
     var isAnySyncing: Bool {
         !activeStatuses.isEmpty
@@ -137,6 +138,7 @@ final class SyncCoordinator {
                             message: L10n.statusStopped,
                             progress: fallbackProgress
                         )
+                        self.onRunFinished?(taskId, .stopped)
                     }
                 }
             }
@@ -262,6 +264,7 @@ final class SyncCoordinator {
                 message: L10n.syncCompleted,
                 progress: 1.0
             )
+            onRunFinished?(taskId, .success)
             return true
 
         case .completedWithWarning(let warningMessage):
@@ -273,6 +276,7 @@ final class SyncCoordinator {
                 message: warningMessage,
                 progress: 1.0
             )
+            onRunFinished?(taskId, .success)
             return true
 
         case .stopped:
@@ -284,11 +288,14 @@ final class SyncCoordinator {
                 message: L10n.statusStopped,
                 progress: currentStatus.progress
             )
+            onRunFinished?(taskId, .stopped)
             return true
 
         case .failed(let error):
             activeStatuses.removeValue(forKey: taskId)
+            let terminalStatus: SyncRunStatus
             if currentStatus.isCancelling {
+                terminalStatus = .stopped
                 persistTerminalRun(
                     taskId: taskId,
                     status: .stopped,
@@ -297,6 +304,7 @@ final class SyncCoordinator {
                     progress: currentStatus.progress
                 )
             } else {
+                terminalStatus = .error
                 persistTerminalRun(
                     taskId: taskId,
                     status: .error,
@@ -305,6 +313,7 @@ final class SyncCoordinator {
                     progress: 0.0
                 )
             }
+            onRunFinished?(taskId, terminalStatus)
             return true
         }
     }
