@@ -1,0 +1,393 @@
+//
+//  RsyncProcessRunner.swift
+//  FileSync
+//
+//  Created by Edward Hsu on 2026/6/18.
+//
+
+import Foundation
+import Synchronization
+
+/// Errors produced during `rsync` preflight validation, launch, or execution.
+nonisolated enum SyncExecutionError: Error, Sendable, Equatable {
+    case sourceInvalid(String)
+    case destinationInvalid(String)
+    case rsyncHelperNotFound(String)
+    case processFailed(exitCode: Int32, stderr: String)
+    case launchFailed(String)
+
+    /// User-facing localized error description using `L10n`.
+    var localizedMessage: String {
+        switch self {
+        case .sourceInvalid(let path):
+            return L10n.errorSourceInvalid(path)
+        case .destinationInvalid(let path):
+            return L10n.errorDestinationInvalid(path)
+        case .rsyncHelperNotFound(let path):
+            return L10n.errorRsyncNotFound(path)
+        case .processFailed(let exitCode, let stderr):
+            let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? L10n.errorSyncExitCode(exitCode) : trimmed
+        case .launchFailed(let reason):
+            return L10n.errorLaunchRsync(reason)
+        }
+    }
+}
+
+/// Streamed execution events emitted by `SyncProcessRunning`.
+nonisolated enum SyncExecutionEvent: Sendable, Equatable {
+    case progress(Double)
+    case syncingFile(String)
+    case sourceBookmarkRefreshed(bookmark: Data, path: String?)
+    case targetBookmarkRefreshed(bookmark: Data, path: String?)
+    case completed
+    case stopped
+    case failed(SyncExecutionError)
+}
+
+/// Input parameters required to execute a single `rsync` run.
+nonisolated struct SyncExecutionRequest: Sendable {
+    let taskId: UUID
+    let source: SyncTaskPath
+    let target: SyncTaskPath
+    let isIncremental: Bool
+    let executableURL: URL
+
+    init(
+        taskId: UUID,
+        source: SyncTaskPath,
+        target: SyncTaskPath,
+        isIncremental: Bool,
+        executableURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/rsync")
+    ) {
+        self.taskId = taskId
+        self.source = source
+        self.target = target
+        self.isIncremental = isIncremental
+        self.executableURL = executableURL
+    }
+}
+
+/// Abstraction over `rsync` process execution to allow deterministic mocking in tests.
+nonisolated protocol SyncProcessRunning: Sendable {
+    func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async
+    func cancel(taskId: UUID)
+}
+
+/// Thread-safe accumulator for `Pipe` stdout/stderr chunks backed by `Synchronization.Mutex`.
+nonisolated final class PipeOutputCollector: Sendable {
+    private struct PipeAccumulator {
+        var stdoutBuffer: [UInt8] = []
+        var errorOutput: String = ""
+    }
+
+    private let state = Mutex(PipeAccumulator())
+
+    func appendStdout(_ data: Data) -> [RsyncOutputParser.ParsedLine] {
+        state.withLock { accumulator in
+            let lines = RsyncOutputParser.extractLines(from: &accumulator.stdoutBuffer, appending: data)
+            return lines.map { RsyncOutputParser.parseLine($0) }
+        }
+    }
+
+    func flushRemainingStdout() -> RsyncOutputParser.ParsedLine? {
+        state.withLock { accumulator in
+            guard let line = RsyncOutputParser.flushRemainingLine(from: &accumulator.stdoutBuffer) else {
+                return nil
+            }
+            return RsyncOutputParser.parseLine(line)
+        }
+    }
+
+    func appendStderr(_ data: Data) {
+        guard !data.isEmpty else { return }
+        let chunk = String(decoding: data, as: UTF8.self)
+        state.withLock { accumulator in
+            accumulator.errorOutput += chunk
+        }
+    }
+
+    func errorSummary() -> String {
+        state.withLock { accumulator in
+            accumulator.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+}
+
+/// Concrete `SyncProcessRunning` implementation that resolves security-scoped bookmarks,
+/// runs the bundled `rsync` binary, and streams parsed output events safely under Swift 6.
+nonisolated final class RsyncProcessRunner: SyncProcessRunning, Sendable {
+    private struct RunnerState {
+        var activeProcesses: [UUID: Process] = [:]
+        var cancelledTaskIds: Set<UUID> = []
+    }
+
+    private let state = Mutex(RunnerState())
+
+    init() {}
+
+    func run(request: SyncExecutionRequest, onEvent: @escaping @Sendable (SyncExecutionEvent) -> Void) async {
+        // If cancellation arrived before run() started, stop immediately without launching.
+        if consumeCancelled(taskId: request.taskId) {
+            onEvent(.stopped)
+            return
+        }
+
+        // Resolve security-scoped bookmarks and begin scoped access for both source and target.
+        let sourceAccess = SecurityScopedBookmarkResolver.resolveAndStartAccess(
+            path: request.source.path,
+            bookmark: request.source.bookmark
+        )
+        defer { SecurityScopedBookmarkResolver.stopAccess(sourceAccess) }
+
+        if let refreshed = sourceAccess.refreshedBookmark {
+            onEvent(.sourceBookmarkRefreshed(bookmark: refreshed, path: sourceAccess.url.path))
+        }
+
+        let targetAccess = SecurityScopedBookmarkResolver.resolveAndStartAccess(
+            path: request.target.path,
+            bookmark: request.target.bookmark
+        )
+        defer { SecurityScopedBookmarkResolver.stopAccess(targetAccess) }
+
+        if let refreshed = targetAccess.refreshedBookmark {
+            onEvent(.targetBookmarkRefreshed(bookmark: refreshed, path: targetAccess.url.path))
+        }
+
+        // Verify source directory validity using resolved URL path.
+        let resolvedSourcePath = sourceAccess.url.path
+        var isDirSrc: ObjCBool = false
+        let hasValidSourceInput = !request.source.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || sourceAccess.didResolveFromBookmark
+        guard hasValidSourceInput,
+              FileManager.default.fileExists(atPath: resolvedSourcePath, isDirectory: &isDirSrc),
+              isDirSrc.boolValue else {
+            if consumeCancelled(taskId: request.taskId) {
+                onEvent(.stopped)
+                return
+            }
+            let displayPath = sourceAccess.didResolveFromBookmark ? resolvedSourcePath : request.source.path
+            onEvent(.failed(.sourceInvalid(displayPath)))
+            return
+        }
+
+        // Verify destination directory validity using resolved URL path.
+        let resolvedTargetPath = targetAccess.url.path
+        var isDirDst: ObjCBool = false
+        let hasValidTargetInput = !request.target.path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || targetAccess.didResolveFromBookmark
+        guard hasValidTargetInput,
+              FileManager.default.fileExists(atPath: resolvedTargetPath, isDirectory: &isDirDst),
+              isDirDst.boolValue else {
+            if consumeCancelled(taskId: request.taskId) {
+                onEvent(.stopped)
+                return
+            }
+            let displayPath = targetAccess.didResolveFromBookmark ? resolvedTargetPath : request.target.path
+            onEvent(.failed(.destinationInvalid(displayPath)))
+            return
+        }
+
+        // Verify bundled rsync helper binary exists.
+        guard FileManager.default.fileExists(atPath: request.executableURL.path) else {
+            if consumeCancelled(taskId: request.taskId) {
+                onEvent(.stopped)
+                return
+            }
+            onEvent(.failed(.rsyncHelperNotFound(request.executableURL.path)))
+            return
+        }
+
+        let process = Process()
+        process.executableURL = request.executableURL
+
+        // Standardize resolved directory paths with trailing slashes so rsync syncs folder contents.
+        var src = resolvedSourcePath
+        if !src.hasSuffix("/") {
+            src += "/"
+        }
+        var dst = resolvedTargetPath
+        if !dst.hasSuffix("/") {
+            dst += "/"
+        }
+
+        var arguments = ["-av", "--info=progress2", "--outbuf=N"]
+        if !request.isIncremental {
+            arguments.append("--delete")
+            arguments.append("--exclude=._*")
+        }
+        arguments.append(src)
+        arguments.append(dst)
+        process.arguments = arguments
+
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = errorPipe
+
+        let outputHandle = outputPipe.fileHandleForReading
+        let errorHandle = errorPipe.fileHandleForReading
+        let collector = PipeOutputCollector()
+
+        outputHandle.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            let parsedLines = collector.appendStdout(data)
+            Self.emitParsedLines(parsedLines, onEvent: onEvent)
+        }
+
+        errorHandle.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            collector.appendStderr(data)
+        }
+
+        defer {
+            outputHandle.readabilityHandler = nil
+            errorHandle.readabilityHandler = nil
+            state.withLock { state in
+                _ = state.activeProcesses.removeValue(forKey: request.taskId)
+                _ = state.cancelledTaskIds.remove(request.taskId)
+            }
+        }
+
+        let terminationState = Mutex<(continuation: CheckedContinuation<Int32, Never>?, status: Int32?)>((nil, nil))
+        process.terminationHandler = { terminatedProcess in
+            let status = terminatedProcess.terminationStatus
+            let continuation = terminationState.withLock { state -> CheckedContinuation<Int32, Never>? in
+                if let existingContinuation = state.continuation {
+                    state.continuation = nil
+                    return existingContinuation
+                } else {
+                    state.status = status
+                    return nil
+                }
+            }
+            continuation?.resume(returning: status)
+        }
+
+        // Atomically check whether cancel arrived before launch and register process if not cancelled.
+        let cancelledBeforeLaunch = state.withLock { state -> Bool in
+            if state.cancelledTaskIds.contains(request.taskId) {
+                state.cancelledTaskIds.remove(request.taskId)
+                return true
+            }
+            state.activeProcesses[request.taskId] = process
+            return false
+        }
+
+        if cancelledBeforeLaunch {
+            try? outputPipe.fileHandleForWriting.close()
+            try? errorPipe.fileHandleForWriting.close()
+            process.terminationHandler = nil
+            onEvent(.stopped)
+            return
+        }
+
+        do {
+            try process.run()
+
+            // Close parent write ends immediately so post-termination readToEnd() sees EOF cleanly.
+            try? outputPipe.fileHandleForWriting.close()
+            try? errorPipe.fileHandleForWriting.close()
+
+            // Handle any cancel(taskId:) that raced between process registration and process.run().
+            let cancelledDuringLaunch = state.withLock { state in
+                state.cancelledTaskIds.contains(request.taskId)
+            }
+            if cancelledDuringLaunch && process.isRunning {
+                process.terminate()
+            }
+
+            let exitStatus = await withCheckedContinuation { continuation in
+                let completedStatus = terminationState.withLock { state -> Int32? in
+                    if let status = state.status {
+                        state.status = nil
+                        return status
+                    } else {
+                        state.continuation = continuation
+                        return nil
+                    }
+                }
+                if let completedStatus {
+                    continuation.resume(returning: completedStatus)
+                }
+            }
+
+            // Clear handlers before draining remaining pipe bytes under collector's Mutex lock.
+            outputHandle.readabilityHandler = nil
+            errorHandle.readabilityHandler = nil
+
+            if let remainingStdout = try? outputHandle.readToEnd(), !remainingStdout.isEmpty {
+                let parsedLines = collector.appendStdout(remainingStdout)
+                Self.emitParsedLines(parsedLines, onEvent: onEvent)
+            }
+
+            if let trailingLine = collector.flushRemainingStdout() {
+                Self.emitParsedLines([trailingLine], onEvent: onEvent)
+            }
+
+            if let remainingStderr = try? errorHandle.readToEnd(), !remainingStderr.isEmpty {
+                collector.appendStderr(remainingStderr)
+            }
+
+            let wasCancelled = consumeCancelled(taskId: request.taskId)
+            if wasCancelled {
+                onEvent(.stopped)
+            } else if exitStatus == 0 {
+                onEvent(.completed)
+            } else {
+                onEvent(.failed(.processFailed(exitCode: exitStatus, stderr: collector.errorSummary())))
+            }
+        } catch {
+            try? outputPipe.fileHandleForWriting.close()
+            try? errorPipe.fileHandleForWriting.close()
+            outputHandle.readabilityHandler = nil
+            errorHandle.readabilityHandler = nil
+            process.terminationHandler = nil
+
+            if consumeCancelled(taskId: request.taskId) {
+                onEvent(.stopped)
+            } else {
+                onEvent(.failed(.launchFailed(error.localizedDescription)))
+            }
+        }
+    }
+
+    func cancel(taskId: UUID) {
+        let activeProcess = state.withLock { state -> Process? in
+            state.cancelledTaskIds.insert(taskId)
+            return state.activeProcesses.removeValue(forKey: taskId)
+        }
+
+        if let activeProcess, activeProcess.isRunning {
+            activeProcess.terminate()
+        }
+    }
+
+    private func consumeCancelled(taskId: UUID) -> Bool {
+        state.withLock { state in
+            state.cancelledTaskIds.remove(taskId) != nil
+        }
+    }
+
+    private static func emitParsedLines(
+        _ parsedLines: [RsyncOutputParser.ParsedLine],
+        onEvent: @Sendable (SyncExecutionEvent) -> Void
+    ) {
+        for parsed in parsedLines {
+            if let progress = parsed.progress {
+                onEvent(.progress(progress))
+            }
+            if let fileMessage = parsed.fileMessage {
+                onEvent(.syncingFile(fileMessage))
+            }
+        }
+    }
+}

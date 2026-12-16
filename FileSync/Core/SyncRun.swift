@@ -8,7 +8,7 @@
 import Foundation
 
 /// Represents a single execution run of a synchronization task.
-class SyncRun {
+nonisolated struct SyncRun: Identifiable, Codable, Sendable, Equatable {
     /// Unique identifier for this run.
     var id: UUID
     /// The status of this run.
@@ -21,7 +21,7 @@ class SyncRun {
     var message: String?
     /// The progress of the synchronization run (ranging from 0.0 to 1.0).
     var progress: Double
-    
+
     /// Initializes a new synchronization run.
     /// - Parameters:
     ///   - id: Unique identifier, defaults to a newly generated UUID.
@@ -30,7 +30,14 @@ class SyncRun {
     ///   - endTime: The time the run completed.
     ///   - message: Additional status message details.
     ///   - progress: The progress percentage, defaults to 0.0.
-    init(id: UUID = UUID(), status: SyncRunStatus = .pending, startTime: Date = Date(), endTime: Date? = nil, message: String? = nil, progress: Double = 0.0) {
+    init(
+        id: UUID = UUID(),
+        status: SyncRunStatus = .pending,
+        startTime: Date = Date(),
+        endTime: Date? = nil,
+        message: String? = nil,
+        progress: Double = 0.0
+    ) {
         self.id = id
         self.status = status
         self.startTime = startTime

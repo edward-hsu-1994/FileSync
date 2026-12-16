@@ -14,238 +14,345 @@ import AppKit
 @MainActor
 final class BackgroundSyncManager {
     static let shared = BackgroundSyncManager()
-    
+
+    private let settleDelay: Duration
+    private let accessibilityChecker: @Sendable (String, Data?) -> Bool
+
     private var modelContainer: ModelContainer?
-    private var modelContext: ModelContext?
-    
+    private weak var syncCoordinator: SyncCoordinator?
+    private weak var volumeMonitor: VolumeMonitor?
+    private var saveObserver: (any NSObjectProtocol)?
+    private var mountTasks: [UUID: Task<Void, Never>] = [:]
+    private var isStarted = false
+
     // Monitors and timers indexed by Task ID
     private var fileWatchers: [UUID: FileWatcher] = [:]
-    private var intervalTimers: [UUID: Timer] = [:]
-    
+    private var intervalTimers: [UUID: (intervalMinutes: Int, timer: Timer)] = [:]
+
     // Set to prevent rapid successive triggers of the same task
     private var lastTriggeredTimes: [UUID: Date] = [:]
-    
-    private init() {}
-    
+
+    internal init(
+        settleDelay: Duration = .seconds(1.5),
+        accessibilityChecker: @escaping @Sendable (String, Data?) -> Bool = TaskValidation.isDirectoryAccessible
+    ) {
+        self.settleDelay = settleDelay
+        self.accessibilityChecker = accessibilityChecker
+    }
+
+    isolated deinit {
+        stop()
+    }
+
     /// Starts the background sync engine.
-    /// - Parameter modelContainer: The SwiftData container to resolve contexts.
-    func start(modelContainer: ModelContainer) {
+    func start(modelContainer: ModelContainer, syncCoordinator: SyncCoordinator, volumeMonitor: VolumeMonitor) {
+        stop()
+
         self.modelContainer = modelContainer
-        self.modelContext = ModelContext(modelContainer)
-        
+        self.syncCoordinator = syncCoordinator
+        self.volumeMonitor = volumeMonitor
+        self.isStarted = true
+
         // Initial setup
         refreshTasks()
-        
+
         // Watch for SwiftData store updates to update scheduling
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDatabaseSave),
-            name: .NSManagedObjectContextDidSave,
-            object: nil
-        )
-        
-        // Listen to device mount / unmount events
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(handleVolumeMount),
-            name: NSWorkspace.didMountNotification,
-            object: nil
-        )
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(handleVolumeUnmount),
-            name: NSWorkspace.didUnmountNotification,
-            object: nil
-        )
-    }
-    
-    @objc private func handleDatabaseSave(_ notification: Notification) {
-        Task { @MainActor in
-            self.refreshTasks()
+        saveObserver = NotificationCenter.default.addObserver(
+            forName: ModelContext.didSave,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshTasks()
+            }
+        }
+
+        // Listen to volume mount / unmount events via VolumeMonitor
+        volumeMonitor.onVolumeEvent = { [weak self] event in
+            self?.handleVolumeEvent(event)
         }
     }
-    
-    @objc private func handleVolumeMount(_ notification: Notification) {
-        // Debounce slightly to allow the volume to fully settle
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000) // 1.5 seconds
-            self.refreshTasks()
+
+    /// Stops all timers, file watchers, and observers.
+    func stop() {
+        isStarted = false
+
+        for (_, task) in mountTasks {
+            task.cancel()
+        }
+        mountTasks.removeAll()
+
+        if let saveObserver {
+            NotificationCenter.default.removeObserver(saveObserver)
+            self.saveObserver = nil
+        }
+
+        volumeMonitor?.onVolumeEvent = nil
+        volumeMonitor = nil
+        syncCoordinator = nil
+        modelContainer = nil
+
+        for (_, entry) in intervalTimers {
+            entry.timer.invalidate()
+        }
+        intervalTimers.removeAll()
+
+        for (_, watcher) in fileWatchers {
+            watcher.stop()
+        }
+        fileWatchers.removeAll()
+
+        lastTriggeredTimes.removeAll()
+    }
+
+    /// Handles mount/unmount events from `VolumeMonitor` (or direct test calls).
+    internal func handleVolumeEvent(_ event: VolumeChangeEvent) {
+        switch event {
+        case .mounted(let mountedURL):
+            let mountTaskId = UUID()
+            let delay = settleDelay
+            let task = Task { @MainActor [weak self] in
+                defer {
+                    self?.mountTasks.removeValue(forKey: mountTaskId)
+                }
+
+                if delay > .zero {
+                    try? await Task.sleep(for: delay)
+                }
+                guard !Task.isCancelled, let self, self.isStarted, let modelContainer = self.modelContainer else {
+                    return
+                }
+
+                let previouslyWatchedIds = Set(self.fileWatchers.keys)
+                self.refreshTasks()
+
+                let context = ModelContext(modelContainer)
+                let descriptor = FetchDescriptor<SyncTaskDataModel>()
+                guard let tasks = try? context.fetch(descriptor) else { return }
+
+                let mountedPath = mountedURL?.standardizedFileURL.path
+                for task in tasks where task.isEnabled && task.triggerType == .device {
+                    guard Self.isDeviceTaskReady(task, accessibilityChecker: self.accessibilityChecker) else {
+                        continue
+                    }
+
+                    let matchesMountedVolume: Bool
+                    if let mountedPath, let devicePath = task.triggerDevicePath {
+                        let normalizedDevicePath = URL(fileURLWithPath: devicePath).standardizedFileURL.path
+                        matchesMountedVolume = normalizedDevicePath == mountedPath
+                            || TaskValidation.isPath(normalizedDevicePath, insideVolume: mountedPath)
+                    } else {
+                        matchesMountedVolume = false
+                    }
+
+                    let becameNewlyAccessible = !previouslyWatchedIds.contains(task.id)
+                    if matchesMountedVolume || becameNewlyAccessible {
+                        self.triggerSync(taskId: task.id)
+                    }
+                }
+            }
+            mountTasks[mountTaskId] = task
+
+        case .unmounted:
+            refreshTasks()
         }
     }
-    
-    @objc private func handleVolumeUnmount(_ notification: Notification) {
-        Task { @MainActor in
-            self.refreshTasks()
+
+    /// Validates whether a `.device` task has a valid `triggerDevicePath` and accessible device, source, and destination directories.
+    static func isDeviceTaskReady(
+        _ task: SyncTaskDataModel,
+        accessibilityChecker: @Sendable (String, Data?) -> Bool = TaskValidation.isDirectoryAccessible
+    ) -> Bool {
+        guard let devicePath = task.triggerDevicePath,
+              !devicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
         }
+
+        guard TaskValidation.isDevicePathValid(
+            triggerDevicePath: devicePath,
+            sourcePath: task.sourcePath,
+            destinationPath: task.destinationPath
+        ) else {
+            return false
+        }
+
+        guard accessibilityChecker(devicePath, nil),
+              accessibilityChecker(task.sourcePath, task.sourceBookmark),
+              accessibilityChecker(task.destinationPath, task.destinationBookmark) else {
+            return false
+        }
+
+        return true
     }
-    
+
     /// Scans the database and reconciles currently active FSEvent monitors and timers.
     func refreshTasks() {
-        guard let context = modelContext else { return }
-        
+        guard let modelContainer else { return }
+        let context = ModelContext(modelContainer)
+
         let descriptor = FetchDescriptor<SyncTaskDataModel>()
         guard let tasks = try? context.fetch(descriptor) else { return }
-        
-        // Track task IDs that should be active
+
         var activeWatcherIds = Set<UUID>()
         var activeTimerIds = Set<UUID>()
-        
+
         for task in tasks {
             guard task.isEnabled else { continue }
-            
+
             // 1. Process Timers (Interval Trigger)
-            if task.triggerType == .interval, let interval = task.triggerInterval {
+            if task.triggerType == .interval, let interval = task.triggerInterval, interval > 0 {
                 activeTimerIds.insert(task.id)
                 setupTimer(for: task, intervalMinutes: interval)
             }
-            
+
             // 2. Process File System Watchers
-            // Both realtime AND device triggers (if the device is currently mounted/available) include file watching.
             let isRealtime = task.triggerType == .realtime
-            let isDeviceMounted = task.triggerType == .device && isPathAccessible(task.sourcePath)
-            
-            if isRealtime || isDeviceMounted {
+            let isDeviceReady = task.triggerType == .device
+                && Self.isDeviceTaskReady(task, accessibilityChecker: accessibilityChecker)
+
+            if isRealtime || isDeviceReady {
                 activeWatcherIds.insert(task.id)
                 setupWatcher(for: task)
             }
         }
-        
+
         // Clean up obsolete timers
         for taskId in intervalTimers.keys where !activeTimerIds.contains(taskId) {
-            intervalTimers[taskId]?.invalidate()
+            intervalTimers[taskId]?.timer.invalidate()
             intervalTimers.removeValue(forKey: taskId)
         }
-        
+
         // Clean up obsolete watchers
         for taskId in fileWatchers.keys where !activeWatcherIds.contains(taskId) {
             fileWatchers[taskId]?.stop()
             fileWatchers.removeValue(forKey: taskId)
         }
     }
-    
+
+    // MARK: - Internal Test Seams
+
+    internal func activeTimerIdentity(for taskId: UUID) -> ObjectIdentifier? {
+        intervalTimers[taskId].map { ObjectIdentifier($0.timer) }
+    }
+
+    internal func activeWatcherPath(for taskId: UUID) -> String? {
+        fileWatchers[taskId]?.watchedPath
+    }
+
+    // MARK: - Private Helpers
+
     private func setupTimer(for task: SyncTaskDataModel, intervalMinutes: Int) {
-        // If timer already exists, check if interval changed
-        if let existingTimer = intervalTimers[task.id] {
-            // Swift Timers don't easily reveal their interval, so we recreate it to ensure accuracy.
-            existingTimer.invalidate()
+        if let existing = intervalTimers[task.id] {
+            if existing.intervalMinutes == intervalMinutes {
+                return
+            }
+            existing.timer.invalidate()
         }
-        
+
         let intervalSeconds = TimeInterval(intervalMinutes * 60)
         let taskId = task.id
         let timer = Timer.scheduledTimer(withTimeInterval: intervalSeconds, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            Task { @MainActor in
-                self.triggerSync(taskId: taskId)
+            Task { @MainActor [weak self] in
+                self?.triggerSync(taskId: taskId)
             }
         }
-        intervalTimers[task.id] = timer
+        intervalTimers[task.id] = (intervalMinutes: intervalMinutes, timer: timer)
     }
-    
+
     private func setupWatcher(for task: SyncTaskDataModel) {
-        // If watcher already exists for this path, do nothing
-        if let watcher = fileWatchers[task.id] {
-            if watcher.path == task.sourcePath {
+        let access = SecurityScopedBookmarkResolver.resolveAndStartAccess(
+            path: task.sourcePath,
+            bookmark: task.sourceBookmark
+        )
+        let watchPath = access.url.path
+
+        if let existingWatcher = fileWatchers[task.id] {
+            if existingWatcher.watchedPath == watchPath
+                && existingWatcher.configuredSourcePath == task.sourcePath {
+                SecurityScopedBookmarkResolver.stopAccess(access)
                 return
             } else {
-                // Path changed, recreate watcher
-                watcher.stop()
+                existingWatcher.stop()
                 fileWatchers.removeValue(forKey: task.id)
             }
         }
-        
-        // Resolve security scoped URL from bookmark if possible
-        var sourceURL: URL? = nil
-        if let bookmarkData = task.sourceBookmark {
-            var isStale = false
-            sourceURL = try? URL(resolvingBookmarkData: bookmarkData, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
-        }
-        
-        let targetURL = sourceURL ?? URL(fileURLWithPath: task.sourcePath)
-        
-        let watcher = FileWatcher(url: targetURL, path: task.sourcePath) { [weak self] in
-            guard let self = self else { return }
-            Task { @MainActor in
-                // File changes detected, trigger sync (throttled)
-                self.triggerSyncWithThrottling(taskId: task.id)
+
+        let taskId = task.id
+        let watcher = FileWatcher(
+            access: access,
+            configuredSourcePath: task.sourcePath
+        ) { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.triggerSyncWithThrottling(taskId: taskId)
             }
         }
-        
-        // Trigger a normal sync once before we start monitoring to reconcile any existing changes
-        triggerSync(taskId: task.id)
-        
+
         watcher.start()
         fileWatchers[task.id] = watcher
     }
-    
 
-    
     private func triggerSync(taskId: UUID) {
-        NotificationCenter.default.post(
-            name: Notification.Name("TriggerSyncNotification"),
-            object: taskId
-        )
+        syncCoordinator?.startSync(taskId: taskId)
     }
-    
+
     private func triggerSyncWithThrottling(taskId: UUID) {
         let now = Date()
-        if let lastTrigger = lastTriggeredTimes[taskId] {
-            // Debounce/Throttle file events: Don't trigger within 5 seconds of the last execution trigger
-            if now.timeIntervalSince(lastTrigger) < 5.0 {
-                return
-            }
+        if let lastTrigger = lastTriggeredTimes[taskId],
+           now.timeIntervalSince(lastTrigger) < 5.0 {
+            return
         }
         lastTriggeredTimes[taskId] = now
         triggerSync(taskId: taskId)
-    }
-    
-    private func isPathAccessible(_ path: String) -> Bool {
-        return FileManager.default.fileExists(atPath: path)
-    }
-}
-
-extension String {
-    fileprivate var standardizedPath: String {
-        return URL(fileURLWithPath: self).standardized.path
     }
 }
 
 // MARK: - FileWatcher implementation using FSEvents
 
-private class FileWatcher {
+private nonisolated final class FileWatcher {
     private var streamRef: FSEventStreamRef?
-    let url: URL
-    let path: String
-    private let callback: () -> Void
-    private var isAccessing = false
-    
-    init(url: URL, path: String, callback: @escaping () -> Void) {
-        self.url = url
-        self.path = path
+    private let access: SecurityScopedBookmarkResolver.ResolvedAccess
+    private var didStopAccess = false
+    let watchedPath: String
+    let configuredSourcePath: String
+    private let callback: @Sendable () -> Void
+    private let dispatchQueue = DispatchQueue(label: "com.edwardhsu.filesync.filewatcher")
+
+    init(
+        access: SecurityScopedBookmarkResolver.ResolvedAccess,
+        configuredSourcePath: String,
+        callback: @escaping @Sendable () -> Void
+    ) {
+        self.access = access
+        self.watchedPath = access.url.path
+        self.configuredSourcePath = configuredSourcePath
         self.callback = callback
     }
-    
+
     func start() {
-        // Access security scoped folder if needed (Sandbox requirement)
-        isAccessing = url.startAccessingSecurityScopedResource()
-        
+        guard streamRef == nil, !watchedPath.isEmpty else { return }
+
+        let retainedInfo = Unmanaged.passRetained(self).toOpaque()
         var context = FSEventStreamContext(
             version: 0,
-            info: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()),
+            info: retainedInfo,
             retain: nil,
-            release: nil,
+            release: { info in
+                guard let info else { return }
+                Unmanaged<FileWatcher>.fromOpaque(info).release()
+            },
             copyDescription: nil
         )
-        
-        let pathsToWatch = [url.path] as CFArray
-        let latency: TimeInterval = 2.0 // Latency in seconds to coalesce events
-        
-        let callbackFunction: FSEventStreamCallback = { (streamRef, clientCallBackInfo, numEvents, eventPaths, eventFlags, eventIds) in
-            guard let clientCallBackInfo = clientCallBackInfo else { return }
+
+        let pathsToWatch = [watchedPath] as CFArray
+        let latency: TimeInterval = 2.0
+
+        let callbackFunction: FSEventStreamCallback = { _, clientCallBackInfo, _, _, _, _ in
+            guard let clientCallBackInfo else { return }
             let watcher = Unmanaged<FileWatcher>.fromOpaque(clientCallBackInfo).takeUnretainedValue()
             watcher.callback()
         }
-        
-        streamRef = FSEventStreamCreate(
+
+        guard let stream = FSEventStreamCreate(
             kCFAllocatorDefault,
             callbackFunction,
             &context,
@@ -253,14 +360,16 @@ private class FileWatcher {
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             latency,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes)
-        )
-        
-        if let stream = streamRef {
-            FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .background))
-            FSEventStreamStart(stream)
+        ) else {
+            Unmanaged<FileWatcher>.fromOpaque(retainedInfo).release()
+            return
         }
+
+        streamRef = stream
+        FSEventStreamSetDispatchQueue(stream, dispatchQueue)
+        FSEventStreamStart(stream)
     }
-    
+
     func stop() {
         if let stream = streamRef {
             FSEventStreamStop(stream)
@@ -268,13 +377,13 @@ private class FileWatcher {
             FSEventStreamRelease(stream)
             streamRef = nil
         }
-        
-        if isAccessing {
-            url.stopAccessingSecurityScopedResource()
-            isAccessing = false
+
+        if !didStopAccess {
+            SecurityScopedBookmarkResolver.stopAccess(access)
+            didStopAccess = true
         }
     }
-    
+
     deinit {
         stop()
     }

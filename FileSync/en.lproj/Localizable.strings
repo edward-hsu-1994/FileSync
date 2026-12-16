@@ -7,7 +7,6 @@
 "sync_tasks" = "Sync Tasks";
 "history" = "History";
 "search_placeholder" = "Search tasks...";
-"search_tasks" = "Search Tasks";
 "no_tasks" = "No sync tasks yet";
 "no_matching_tasks" = "No matching tasks found";
 "add_sync_task" = "Add Sync Task";
@@ -24,14 +23,11 @@
 "run_all_syncs" = "Run All Syncs";
 "pause_all_syncs" = "Pause All Syncs";
 "preferences" = "Preferences...";
-"check_for_updates" = "Check for Updates...";
 "about_file_sync" = "About FileSync";
 "quit_file_sync" = "Quit FileSync";
 "version" = "Version";
 "detected_volumes" = "Volumes";
 "select_volume_placeholder" = "Select detected volume...";
-"set_as_source" = "Set Source";
-"set_as_destination" = "Set Dest";
 "trigger_type" = "Trigger Option";
 "trigger_manual" = "Manual Only";
 "trigger_device" = "Device Mount/Unmount (With Real-time Monitoring)";
@@ -39,15 +35,9 @@
 "trigger_schedule" = "Scheduled Sync";
 "trigger_frequency" = "Sync Frequency";
 "trigger_device_error" = "Either Source or Destination must be on the selected volume.";
-"tab_trigger_settings" = "Trigger Options";
-"tab_path_settings" = "Paths & Name";
-"custom_minutes" = "Custom (minutes)";
 "minutes_format" = "%d minutes";
 "hours_format" = "%d hours";
 "incremental_sync" = "Incremental Sync (Do not delete destination files)";
-
-
-
 
 "status_idle" = "Idle";
 "status_syncing" = "Syncing";
@@ -55,16 +45,25 @@
 "status_error" = "Error";
 "status_pending" = "Pending";
 "status_disabled" = "Disabled";
+"status_stopped" = "Stopped";
 "status_message_syncing" = "Syncing %d tasks...";
 "status_message_errors" = "%d tasks failed";
 "status_message_all_synced" = "All folders are synced";
 "preparing_sync" = "Preparing...";
-"copying_files" = "Copying files (%d%%)...";
-"deleting_extra_files" = "Deleting extra files...";
 "sync_completed" = "Sync completed";
-"sync_failed" = "Sync failed, check permissions";
 "stop_sync" = "Stop Sync";
 "sync_now" = "Sync Now";
+
+"syncing_file" = "Syncing: %@";
+"error_source_invalid" = "Source directory does not exist or is invalid: %@";
+"error_destination_invalid" = "Destination directory does not exist or is invalid: %@";
+"error_rsync_not_found" = "Failed to locate the bundled rsync helper (searched: %@).";
+"error_sync_exit_code" = "Sync failed with exit code %d.";
+"error_launch_rsync" = "Failed to launch rsync: %@";
+"error_database_init_title" = "Unable to Open Sync Database";
+"error_database_init_message" = "FileSync could not initialize its persistent store (%@). You can quit or continue in temporary in-memory mode (changes will not be saved after quitting).";
+"quit_app" = "Quit";
+"continue_in_memory" = "Continue in Temporary Mode";
 
 "menu_run_sync" = "Sync Now";
 "menu_toggle_enable" = "Enable Task";
@@ -102,5 +101,3 @@
 "theme_light" = "Light";
 "theme_dark" = "Dark";
 "privacy_policy" = "Privacy Policy";
-
-

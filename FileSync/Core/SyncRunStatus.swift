@@ -8,7 +8,7 @@
 import Foundation
 
 /// Represents the execution status of a synchronization run.
-enum SyncRunStatus: String, Codable {
+nonisolated enum SyncRunStatus: String, Codable, Sendable, Equatable {
     /// The task is idle and waiting to be run.
     case idle = "Idle"
     /// The task is currently running a sync operation.

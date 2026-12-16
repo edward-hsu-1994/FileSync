@@ -1,0 +1,114 @@
+//
+//  RsyncProcessRunnerTests.swift
+//  FileSyncTests
+//
+
+import Foundation
+import Synchronization
+import Testing
+@testable import FileSync
+
+struct RsyncProcessRunnerTests {
+    private func makeTempExecutionFixtures(scriptBody: String) throws -> (baseURL: URL, srcURL: URL, dstURL: URL, scriptURL: URL) {
+        let baseURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("FileSyncRunnerTests-\(UUID().uuidString)")
+        let srcURL = baseURL.appendingPathComponent("src")
+        let dstURL = baseURL.appendingPathComponent("dst")
+        let scriptURL = baseURL.appendingPathComponent("dummy_rsync.sh")
+
+        try FileManager.default.createDirectory(at: srcURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dstURL, withIntermediateDirectories: true)
+        try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        return (baseURL, srcURL, dstURL, scriptURL)
+    }
+
+    @Test
+    func preLaunchCancelEmitsStoppedPromptlyWithoutWaitingForScript() async throws {
+        let fixtures = try makeTempExecutionFixtures(scriptBody: "#!/bin/sh\nsleep 5\n")
+        defer { try? FileManager.default.removeItem(at: fixtures.baseURL) }
+
+        let runner = RsyncProcessRunner()
+        let taskId = UUID()
+        let request = SyncExecutionRequest(
+            taskId: taskId,
+            source: SyncTaskPath(path: fixtures.srcURL.path),
+            target: SyncTaskPath(path: fixtures.dstURL.path),
+            isIncremental: true,
+            executableURL: fixtures.scriptURL
+        )
+
+        let events = Mutex<[SyncExecutionEvent]>([])
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        let runTask = Task {
+            await runner.run(request: request) { event in
+                events.withLock { $0.append(event) }
+            }
+        }
+        runner.cancel(taskId: taskId)
+        await runTask.value
+
+        let elapsed = clock.now - start
+        let recorded = events.withLock { $0 }
+        #expect(recorded == [.stopped])
+        #expect(elapsed < .seconds(2))
+    }
+
+    @Test
+    func preflightValidationReportsInvalidSourceDestinationAndMissingHelper() async throws {
+        let fixtures = try makeTempExecutionFixtures(scriptBody: "#!/bin/sh\nexit 0\n")
+        defer { try? FileManager.default.removeItem(at: fixtures.baseURL) }
+
+        let runner = RsyncProcessRunner()
+        let missingDir = fixtures.baseURL.appendingPathComponent("missing").path
+
+        // Missing source
+        let srcEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                source: SyncTaskPath(path: missingDir),
+                target: SyncTaskPath(path: fixtures.dstURL.path),
+                isIncremental: true,
+                executableURL: fixtures.scriptURL
+            )
+        ) { event in
+            srcEvents.withLock { $0.append(event) }
+        }
+        #expect(srcEvents.withLock { $0 } == [.failed(.sourceInvalid(missingDir))])
+
+        // Missing destination
+        let dstEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                source: SyncTaskPath(path: fixtures.srcURL.path),
+                target: SyncTaskPath(path: missingDir),
+                isIncremental: true,
+                executableURL: fixtures.scriptURL
+            )
+        ) { event in
+            dstEvents.withLock { $0.append(event) }
+        }
+        #expect(dstEvents.withLock { $0 } == [.failed(.destinationInvalid(missingDir))])
+
+        // Missing helper executable
+        let missingHelper = fixtures.baseURL.appendingPathComponent("missing_rsync")
+        let helperEvents = Mutex<[SyncExecutionEvent]>([])
+        await runner.run(
+            request: SyncExecutionRequest(
+                taskId: UUID(),
+                source: SyncTaskPath(path: fixtures.srcURL.path),
+                target: SyncTaskPath(path: fixtures.dstURL.path),
+                isIncremental: true,
+                executableURL: missingHelper
+            )
+        ) { event in
+            helperEvents.withLock { $0.append(event) }
+        }
+        #expect(helperEvents.withLock { $0 } == [.failed(.rsyncHelperNotFound(missingHelper.path))])
+    }
+}

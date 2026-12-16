@@ -7,7 +7,6 @@
 "sync_tasks" = "同步任务";
 "history" = "历史记录";
 "search_placeholder" = "搜索任务...";
-"search_tasks" = "搜索任务";
 "no_tasks" = "暂无同步任务";
 "no_matching_tasks" = "找不到符合的任务";
 "add_sync_task" = "新增同步任务";
@@ -24,14 +23,11 @@
 "run_all_syncs" = "全部同步";
 "pause_all_syncs" = "全部暂停";
 "preferences" = "偏好设置...";
-"check_for_updates" = "检查更新...";
 "about_file_sync" = "关于 FileSync";
 "quit_file_sync" = "退出 FileSync";
 "version" = "版本";
 "detected_volumes" = "外部空间";
 "select_volume_placeholder" = "选择检测到的空间...";
-"set_as_source" = "设为来源";
-"set_as_destination" = "设为目的地";
 "trigger_type" = "触发选项";
 "trigger_manual" = "仅手动触发";
 "trigger_device" = "设备插拔触发（触发后实时监控异动）";
@@ -39,9 +35,6 @@
 "trigger_schedule" = "定时同步";
 "trigger_frequency" = "同步频率";
 "trigger_device_error" = "来源或目的地文件夹必须位于所选的外部设备内";
-"tab_trigger_settings" = "触发选项";
-"tab_path_settings" = "路径设置";
-"custom_minutes" = "自定义 (分钟)";
 "minutes_format" = "%d 分钟";
 "hours_format" = "%d 小时";
 "incremental_sync" = "增量同步 (不删除目的地额外文件)";
@@ -52,16 +45,25 @@
 "status_error" = "发生错误";
 "status_pending" = "排队中";
 "status_disabled" = "已停用";
+"status_stopped" = "已停止";
 "status_message_syncing" = "正在同步 %d 个任务...";
 "status_message_errors" = "有 %d 个任务发生错误";
 "status_message_all_synced" = "所有文件夹均已同步";
 "preparing_sync" = "准备同步中...";
-"copying_files" = "复制文件 (%d%%)...";
-"deleting_extra_files" = "删除目的地多余文件...";
 "sync_completed" = "同步完成";
-"sync_failed" = "写入目的地失败，请确认权限";
 "stop_sync" = "停止同步";
 "sync_now" = "立即同步";
+
+"syncing_file" = "正在同步: %@";
+"error_source_invalid" = "来源文件夹不存在或无效: %@";
+"error_destination_invalid" = "目的地文件夹不存在或无效: %@";
+"error_rsync_not_found" = "找不到内置的 rsync 同步组件（搜索路径: %@）。";
+"error_sync_exit_code" = "同步失败，退出代码 %d。";
+"error_launch_rsync" = "无法启动 rsync: %@";
+"error_database_init_title" = "无法打开同步数据库";
+"error_database_init_message" = "FileSync 无法初始化本地数据库（%@）。您可以退出应用，或以临时内存模式继续使用（退出后将不会保留更改）。";
+"quit_app" = "退出";
+"continue_in_memory" = "以临时模式继续";
 
 "menu_run_sync" = "立即同步";
 "menu_toggle_enable" = "启用任务";
@@ -99,4 +101,3 @@
 "theme_light" = "浅色模式";
 "theme_dark" = "深色模式";
 "privacy_policy" = "隐私政策";
-
